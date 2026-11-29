@@ -371,6 +371,8 @@ On the Download page, under **JMRI tables**, tick **Logic**, then click **Downlo
 
 CATS can use `MSBridge` as the block's detector.
 
+With **Sensors** ticked too, JMRI also shows `MSLeft current` beside `MSLeft`. They are not the same thing. `MSLeft current` is one detector. `MSLeft` is the whole block: occupied while any sensor in it is, including an optical sensor at a break and, for a block shared with a linked board, that board's sensor. Use the block in JMRI and CATS. Keep the detector for checking the wiring.
+
 ### Logic on and off, and Release
 
 **Field logic.** Turn the switch off, and the board hands its signals back to JMRI and CATS. Turn it on, and the board works them out again. The light `MLlogic/<board>` does the same from JMRI. Signals that are not on the drawing are never affected.
