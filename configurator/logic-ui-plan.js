@@ -182,6 +182,13 @@
     removeRule: "Remove",
     pickSubject: "Pick something…",
     subjectGroups: Object.freeze({ block: "Blocks", turnout: "Turnouts", mast: "Signals", switch: "Switches", topic: "MQTT topics", button: "Buttons" }),
+    // A linked board's items, grouped by board.
+    remoteGroups: Object.freeze({
+      "remote-block": (board) => `Blocks on ${board}`,
+      "remote-sensor": (board) => `Sensors on ${board}`,
+      "remote-turnout": (board) => `Turnouts on ${board}`,
+      "remote-mast": (board) => `Signals on ${board}`,
+    }),
     choiceSaid: (payload) => `last said "${payload}"`,
     choiceWords: Object.freeze({
       occupied: "occupied", clear: "clear", occupiedFor: "occupied for a time",
@@ -1118,6 +1125,19 @@
       { kind: "switch", names: pieces("switch") },
       { kind: "topic", names: pieces("topic") },
       { kind: "button", names: pieces("button") },
+      // Each linked board's blocks, sensors, turnouts and signals: read over
+      // MQTT, and safe (occupied, at Stop) while it can't be heard.
+      ...global.EsphomeMrLogicYaml.linkedBoards(config).filter((b) => b?.name).flatMap((board) => {
+        const names = (items) => list(items).map((i) => i?.name).filter(Boolean);
+        return [
+          ["remote-block", names(board.logic?.blocks)],
+          ["remote-sensor", names(board.blocks)],
+          ["remote-turnout", names(board.points)],
+          ["remote-mast", [...names(board.signals?.masts), ...names(board.logic?.masts)]],
+        ].map(([kind, items]) => ({
+          kind, label: TEXT.remoteGroups[kind](board.name), names: items.map((item) => Own().remoteName(board.name, item)), shown: (name) => Own().splitRemote(name)[1],
+        }));
+      }),
     ].filter((g) => g.names.length);
   }
 
@@ -1214,7 +1234,7 @@
         const [kind, ...rest] = v.split("|");
         Object.assign(part, { kind, name: rest.join("|"), choice: O.CHOICES[kind]?.[0]?.id || "" });
         redrawForm(`#${pre}-cond-${n}`);
-      }, { select: [{ value: "", label: TEXT.pickSubject }, ...groups.flatMap((g) => g.names.map((name) => ({ value: `${g.kind}|${name}`, label: `${TEXT.subjectGroups[g.kind]}: ${name}` })))], full: true });
+      }, { select: [{ value: "", label: TEXT.pickSubject }, ...groups.flatMap((g) => g.names.map((name) => ({ value: `${g.kind}|${name}`, label: `${g.label || TEXT.subjectGroups[g.kind]}: ${g.shown ? g.shown(name) : name}` })))], full: true });
       subject.querySelector("select").id = `${pre}-cond-${n}`;
       fields.append(subject);
       if (part.kind) {
@@ -1405,6 +1425,22 @@
       const hold = button(O.TEXT.examples.hold, () => example(ctx, config, O.exampleHold(config, signal.mast, freeSpot(config, at))), "link-button");
       hold.id = `logic-plan-example-hold-${signals.indexOf(signal)}`;
       panel.append(hold);
+      // At a crossing: this signal's line goes first. The other line's
+      // signals are kept at Stop while a train waits behind one of this line's.
+      const first = new Set();
+      const others = new Set();
+      for (const crossing of list(B.look(config).crossings)) {
+        const mine = crossing.lines.find((line) => line.signals.includes(signal.mast));
+        const other = crossing.lines.find((line) => line !== mine);
+        if (!mine || !other) continue;
+        mine.behind.forEach((b) => first.add(b));
+        other.signals.filter((m) => !mine.signals.includes(m)).forEach((m) => others.add(m));
+      }
+      if (first.size && others.size) {
+        const go = button(O.TEXT.examples.first, () => example(ctx, config, O.exampleFirst([...first], [...others])), "link-button");
+        go.id = `logic-plan-example-first-${signals.indexOf(signal)}`;
+        panel.append(go);
+      }
     }
   }
 

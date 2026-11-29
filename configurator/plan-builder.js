@@ -1089,7 +1089,31 @@
         clear: [...route.clear],
       }));
     }
-    return { items: { blocks: built, masts, layers, resources, buttons, switches, lamps, pairs: model.pairs, origins, endBlocks }, problems, protects: look, routes };
+    // Each crossing (a diamond), with its two lines: the signals whose routes
+    // go over it each way, and the block behind each, where its train waits.
+    // For the example "Let one line go first".
+    const crossings = [];
+    for (const [node, point] of points) {
+      if (point.kind !== "crossing") continue;
+      const lines = new Map(); // "a|b" (the line's two neighbours) -> { signals, behind }
+      for (const signal of signals) {
+        for (const route of signal.routes) {
+          for (let i = 0; i + 1 < route.edges.length; i += 1) {
+            const [a, b] = route.edges[i].split(">");
+            const [, c] = route.edges[i + 1].split(">");
+            if (b !== node) continue;
+            const key = [a, c].sort().join("|");
+            const line = lines.get(key) || { signals: [], behind: [] };
+            lines.set(key, line);
+            if (!line.signals.includes(signal.mast)) line.signals.push(signal.mast);
+            const behind = builtBlock(signal.behind);
+            if (behind && !line.behind.includes(behind)) line.behind.push(behind);
+          }
+        }
+      }
+      if (lines.size === 2) crossings.push({ at: node.split(",").map(Number), lines: [...lines.values()] });
+    }
+    return { items: { blocks: built, masts, layers, resources, buttons, switches, lamps, pairs: model.pairs, origins, endBlocks }, problems, protects: look, routes, crossings };
   }
 
   /** The built items, from the plan. `config` is not changed. */
@@ -1100,11 +1124,12 @@
 
   /**
    * What the editor shows beside the drawing; `routes` is each signal's
-   * routes: { <mast>: [{ to, turnouts: [{ turnout, position }], clear }] }.
+   * routes: { <mast>: [{ to, turnouts: [{ turnout, position }], clear }] };
+   * `crossings` each diamond's two lines: [{ at, lines: [{ signals, behind }] }].
    */
   function look(config) {
     const done = work(config);
-    return { problems: done.problems, protects: done.protects, routes: done.routes };
+    return { problems: done.problems, protects: done.protects, routes: done.routes, crossings: done.crossings };
   }
 
   global.EsphomeMrPlanBuilder = { TEXT, PART, planOf, trace, build, problems, look };

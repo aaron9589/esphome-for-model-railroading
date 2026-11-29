@@ -51,6 +51,8 @@
       all: (n) => `only while all ${n} are true at once`,
       any: "while any one of them is true",
       // What it does to the signal's routes.
+      // A rule that reads a linked board's items.
+      remote: "While a linked board can't be heard, its blocks read occupied, its signals at Stop and its turnouts in neither position.",
       routes: Object.freeze({
         stopWhile: "While it is held, the board doesn't set or lock a route for it.",
         stopUnless: "Until then, the board doesn't set or lock a route for it.",
@@ -96,6 +98,8 @@
       off: (w) => `${w} is off`,
       pressed: (b, t) => `${b} was pressed in the last ${t}`,
       said: (w, payload) => `${w} last said "${payload}"`,
+      // An item on a linked board.
+      onBoard: (item, board) => `${item} on ${board}`,
       something: "something the page can't put in words",
     }),
     seconds: (n) => (n === 1 ? "1 second" : `${n} seconds`),
@@ -132,14 +136,16 @@
       const parts = list(c.all || c.any).map((part) => sayCondition(part, pieces));
       return parts.join(` ${c.all ? TEXT.and : TEXT.or} `);
     }
-    if (c.not && isObject(c.not) && c.not.mast !== undefined && [].concat(c.not.is)[0] === "stop") return TEXT.says.notStop(c.not.mast);
+    // An item's name, with its board when it is on a linked one.
+    const named = (cond, item) => (cond.board ? TEXT.says.onBoard(item, cond.board) : item);
+    if (c.not && isObject(c.not) && c.not.mast !== undefined && [].concat(c.not.is)[0] === "stop") return TEXT.says.notStop(named(c.not, c.not.mast));
     if (c.block !== undefined || c.sensor !== undefined) {
-      const name = c.block ?? c.sensor;
+      const name = named(c, c.block ?? c.sensor);
       if (c.for) return TEXT.says.occupiedFor(name, secondsOf(c.for));
       return c.is === "clear" ? TEXT.says.clear(name) : TEXT.says.occupied(name);
     }
-    if (c.turnout !== undefined) return c.is === "thrown" ? TEXT.says.thrown(c.turnout) : TEXT.says.closed(c.turnout);
-    if (c.mast !== undefined) return c.for ? TEXT.says.stopFor(c.mast, secondsOf(c.for)) : TEXT.says.stop(c.mast);
+    if (c.turnout !== undefined) return c.is === "thrown" ? TEXT.says.thrown(named(c, c.turnout)) : TEXT.says.closed(named(c, c.turnout));
+    if (c.mast !== undefined) return c.for ? TEXT.says.stopFor(named(c, c.mast), secondsOf(c.for)) : TEXT.says.stop(named(c, c.mast));
     if (c.switch !== undefined) {
       const topic = topicPiece(pieces, c.switch);
       const payload = topic && text(c.is === "off" ? topic.payloadOff : topic.payloadOn);
@@ -169,7 +175,9 @@
     const when = parts.length === 1 ? (rule.kind === "stopUnless" ? TEXT.means.onlyOne : TEXT.means.one)
       : join === "any" ? TEXT.means.any : parts.length === 2 ? TEXT.means.both : TEXT.means.all(TEXT.number(parts.length));
     const routes = thing.kind === "mast" ? TEXT.means.routes[rule.kind] : "";
-    return [`${doing(thing.name)} ${when}.`, routes].filter(Boolean).join(" ");
+    // A linked board's items read as the safe value while it can't be heard.
+    const remote = JSON.stringify(rule.when).includes('"board":') ? TEXT.means.remote : "";
+    return [`${doing(thing.name)} ${when}.`, routes, remote].filter(Boolean).join(" ");
   }
 
   /**
@@ -262,7 +270,8 @@
    * The conditions the editor offers, for one subject: [{ id, label, make(name, seconds) }].
    * `subject` is { kind, name }.
    */
-  const CHOICES = Object.freeze({
+  // Frozen once the linked boards' kinds are added, below.
+  const CHOICES = {
     block: [
       { id: "occupied", make: (n) => ({ block: n, is: "occupied" }) },
       { id: "clear", make: (n) => ({ block: n, is: "clear" }) },
@@ -287,7 +296,27 @@
       { id: "off", make: (n) => ({ switch: n, is: "off" }) },
     ],
     button: [{ id: "pressed", timed: true, make: (n, s) => ({ button: n, is: "pressed", within: `${s}s` }) }],
-  });
+  };
+
+  // A linked board's items, for the editor: kind "remote-<kind>", and a name
+  // that carries the board ("<board><SEP><item>"), split again by make.
+  const REMOTE_SEP = "\u001f";
+  const remoteName = (board, item) => `${board}${REMOTE_SEP}${item}`;
+  const splitRemote = (name) => {
+    const at = String(name).indexOf(REMOTE_SEP);
+    return at < 0 ? ["", String(name)] : [String(name).slice(0, at), String(name).slice(at + 1)];
+  };
+  // The board goes on the item itself, inside a `not` too.
+  const onBoard = (c, board) => (c.not ? { not: onBoard(c.not, board) } : { board, ...c });
+  const REMOTE = Object.freeze({ "remote-block": "block", "remote-sensor": "sensor", "remote-turnout": "turnout", "remote-mast": "mast" });
+  for (const [kind, local] of Object.entries(REMOTE)) {
+    // A linked sensor is read by its own name; it has a block's choices.
+    const from = CHOICES[local === "sensor" ? "block" : local];
+    const rename = (c) => (local === "sensor" && c.block !== undefined ? (({ block, ...rest }) => ({ sensor: block, ...rest }))(c) : c);
+    CHOICES[kind] = from.map((c) => ({ ...c, make: (name, s) => { const [board, item] = splitRemote(name); return onBoard(rename(c.make(item, s)), board); } }));
+  }
+
+  Object.freeze(CHOICES);
 
   /** A condition's subject, choice and seconds, for the editor: { kind, name, id, seconds }, or null. */
   function readCondition(c, pieces) {
@@ -296,6 +325,14 @@
       const m = /^(\d+(?:\.\d+)?)(ms|s)$/.exec(String(t || ""));
       return m ? parseFloat(m[1]) / (m[2] === "ms" ? 1000 : 1) : 30;
     };
+    // On a linked board: the same choices, under its own kind and name.
+    const inner = c.not && isObject(c.not) ? c.not : c;
+    if (inner.board !== undefined) {
+      const local = readCondition(c.not ? { not: { ...inner, board: undefined } } : { ...c, board: undefined }, pieces);
+      if (!local || !["block", "turnout", "mast"].includes(local.kind)) return null;
+      const kind = local.kind === "block" && inner.sensor !== undefined ? "remote-sensor" : `remote-${local.kind}`;
+      return { ...local, kind, name: remoteName(inner.board, local.name) };
+    }
     if (c.not && isObject(c.not) && c.not.mast !== undefined) return { kind: "mast", name: c.not.mast, id: "notStop", seconds: 30 };
     if (c.block !== undefined || c.sensor !== undefined) return { kind: "block", name: c.block ?? c.sensor, id: c.for ? "occupiedFor" : c.is === "clear" ? "clear" : "occupied", seconds: seconds(c.for) };
     if (c.turnout !== undefined) return { kind: "turnout", name: c.turnout, id: c.is === "thrown" ? "thrown" : "closed", seconds: 30 };
@@ -395,7 +432,7 @@
     return { pieces: [], rules: otherSignals.map((mast) => ({ on: { mast }, kind: "stopWhile", when: waits })) };
   }
 
-  global.EsphomeMrLogicUiOwn = { TEXT, ON, CHOICES, sayCondition, sentence, meaning, onRoute, routeEffects, thingOf, readsOf, readCondition, partsOf, joinParts, draftOf, exampleHold, exampleLocalPanel, exampleFirst };
+  global.EsphomeMrLogicUiOwn = { TEXT, ON, CHOICES, sayCondition, sentence, meaning, remoteName, splitRemote, onRoute, routeEffects, thingOf, readsOf, readCondition, partsOf, joinParts, draftOf, exampleHold, exampleLocalPanel, exampleFirst };
 
   if (global.EsphomeMrLogicUi) {
     // Its words are linted with the page's; the page itself is logic-ui-plan.js.

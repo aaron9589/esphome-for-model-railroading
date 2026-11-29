@@ -295,4 +295,79 @@ test("on the board, an MQTT topic piece is a template sensor its topic sets, han
   assert.notEqual(before, undefined);
 });
 
+// A linked board's items in a rule: the same words with the board's name,
+// subscribed on the board, and safe (at Stop) while that board isn't heard.
+test("a rule can read a linked board's items, which read safe until that board is heard", () => {
+  const M = ctx.EsphomeMr;
+  const south = board("gauntlet");
+  south.board.name = "south-a3f9qp";
+  south.board.nameSuffix = "a3f9qp";
+  const config = board("gauntlet");
+  config.logic.remoteBoards = [L.linkedBoardFromConfig(M.parseConfigFromYaml(M.generateYaml(south)))];
+  const name = (item) => O.remoteName("south-a3f9qp", item);
+  // The editor's choices make the engine's own remote conditions.
+  const home = O.CHOICES["remote-mast"].find((c) => c.id === "stop").make(name("Right Bridge"));
+  assert.deepEqual(plain(home), { board: "south-a3f9qp", mast: "Right Bridge", is: "stop" });
+  assert.deepEqual(plain(O.CHOICES["remote-sensor"].find((c) => c.id === "occupied").make(name("Right current"))), { board: "south-a3f9qp", sensor: "Right current", is: "occupied" });
+  assert.deepEqual(plain(O.CHOICES["remote-mast"].find((c) => c.id === "notStop").make(name("Right Bridge"))), { not: { board: "south-a3f9qp", mast: "Right Bridge", is: "stop" } });
+  E.addRule(config, { on: { mast: "Left Bridge" }, kind: "stopWhile", when: home });
+  const rule = config.logic.plan.rules[0];
+  assert.equal(O.sentence(rule), "Keep at Stop while: Right Bridge on south-a3f9qp is at Stop.");
+  assert.match(O.meaning(rule), /While a linked board can't be heard, its blocks read occupied, its signals at Stop/);
+  // Edit loads it back as written.
+  assert.deepEqual(plain(O.draftOf(rule)), { kind: "stopWhile", join: "all", parts: [{ kind: "remote-mast", name: name("Right Bridge"), choice: "stop", seconds: 30 }] });
+  // On each route: another board's signal is never fixed by a route.
+  assert.equal(plain(O.routeEffects(rule, B.look(config).routes["Left Bridge"]))[0].effect, "depends");
+  // The board checks it and listens for that signal's State.
+  assert.deepEqual([...M.validateConfig(config).errors], []);
+  assert.match(M.generateYaml(config), /topic: "trains\/track\/signalmast\/Right Bridge\/State"/);
+  // Not heard: at Stop, so a train in Left gets no route. Heard at R281: the route is set.
+  const engine = Engine.createEngine(plain(L.logicTable(config)), { logic: "on", broker: "connected", board: config.board.name });
+  const scan = (n) => { for (let i = 0; i < n; i += 1) engine.scan(); };
+  scan(1);
+  engine.event({ sensor: "Left current", is: "occupied" });
+  scan(5);
+  assert.equal(engine.state().masts["Left Bridge"], "R292");
+  assert.deepEqual(Object.values(engine.state().resources).filter((v) => v !== "IDLE"), []);
+  engine.event({ board: "south-a3f9qp", online: true });
+  engine.event({ board: "south-a3f9qp", mast: "Right Bridge", aspect: "R281" });
+  scan(3);
+  assert.equal(engine.state().masts["Left Bridge"], "R281");
+});
+
+// The example Let one line go first, at a diamond.
+test("at a crossing, letting one line go first holds the other line's signals while a train waits on the first", () => {
+  const config = board("diamond");
+  const crossings = plain(B.look(config).crossings);
+  assert.deepEqual(crossings, [{ at: [4, 3], lines: [{ signals: ["West signal"], behind: ["West"] }, { signals: ["North signal"], behind: ["North"] }] }]);
+  // West's line first: North signal waits while a train is in West.
+  const made = O.exampleFirst(crossings[0].lines[0].behind, crossings[0].lines[1].signals);
+  for (const r of made.rules) E.addRule(config, r);
+  assert.deepEqual(plain(config.logic.plan.rules), [{ on: { mast: "North signal" }, kind: "stopWhile", when: { block: "West", is: "occupied" } }]);
+  assert.deepEqual(errors(config), []);
+  // A West train waits (East is occupied, so its route can't be set), then a
+  // North train arrives with its way clear: it waits too, with nothing taken.
+  const run = (table) => {
+    const engine = Engine.createEngine(table, { logic: "on", broker: "connected" });
+    const scan = (n) => { for (let i = 0; i < n; i += 1) engine.scan(); };
+    scan(1);
+    engine.event({ sensor: "East current", is: "occupied" });
+    engine.event({ sensor: "West current", is: "occupied" });
+    scan(5);
+    engine.event({ sensor: "North current", is: "occupied" });
+    scan(5);
+    const north = engine.state().masts["North signal"];
+    // East clears: West's train goes first.
+    engine.event({ sensor: "East current", is: "clear" });
+    scan(5);
+    return { north, west: engine.state().masts["West signal"] };
+  };
+  const first = run(plain(L.logicTable(config)));
+  assert.equal(first.north, "R292", "North waits while a train is in West");
+  assert.notEqual(first.west, "R292", "then West goes");
+  // Without the example, North would have taken the diamond first.
+  config.logic.plan.rules = [];
+  assert.notEqual(run(plain(L.logicTable(config))).north, "R292");
+});
+
 if (!process.exitCode) console.log("\nAll plan rules tests passed.");

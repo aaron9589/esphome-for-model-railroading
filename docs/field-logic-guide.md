@@ -233,7 +233,7 @@ A rule that keeps a signal at Stop also keeps its route from being set, so nothi
 
 1. Pick the **Rule**: for a signal, *Keep at Stop while*, *Keep at Stop unless* or *No better than Approach while*; for a turnout, *Lock it while* or *Only its own buttons move it while*; for a lamp, *Light while* or *Flash while*.
 2. Under **It applies when**, pick *all of its conditions are true* or *any one of its conditions is true*. Take care with *all*: each condition you add makes the rule apply less often, since all of them must be true at once.
-3. Pick what it reads under **Condition 1**: a block, turnout, signal, switch, MQTT topic or button, and what it must be. **Add a condition** adds another.
+3. Pick what it reads under **Condition 1**: a block, turnout, signal, switch, MQTT topic or button, and what it must be. **Add a condition** adds another. A [linked board](#reading-another-boards-sensors)'s blocks, sensors, turnouts and signals are offered too, grouped under its name (*Signals on kiama-south-p3q8w5*): while that board can't be heard, they read the safe way, occupied or at Stop.
 
 A line under the form says what the rule means as it stands, such as *Signal 1 is held at Stop only while all three are true at once. While it is held, the board doesn't set or lock a route for it.* Read it before you save.
 
@@ -246,6 +246,8 @@ A rule on a signal also says what it does **on each route** from the signal, wor
 - *To WestMain: this rule never holds it back, since this route needs Crossing clear.* The rule can't apply while this route could be set, so it changes nothing here. **Edit** opens it in the same form, as **Change this rule**: change it and click **Save the rule**, or **Cancel** to leave it as it was. **Remove** takes it away.
 
 Several rules on one signal add up: it stays at Stop while any of them says so, and its route is set only when all of them allow it to clear. Two rules are the same as one rule with both conditions and *any one of its conditions is true*.
+
+**At a crossing** (a diamond, where two lines cross), click a signal on the line that should have priority, then **Example: let this line go first at the crossing**. The page writes a rule on each signal of the other line: *Keep at Stop while* a train waits behind this line's signals. So a main-line train always gets the diamond before a branch train, and the branch's route isn't set or locked while it waits.
 
 **Buttons, switches and lamps.** Click an empty dot on the drawing to put one there. Pick its **Kind**, give it a name and a pin, and click **Put it here**. A switch is a toggle on the fascia, on when closed to GND. A lamp is an LED. An **MQTT topic** has no pin: it reads messages from somewhere else, such as a JMRI internal sensor. Give it the whole **Topic** (`trains/track/sensor/IS12`, say) and its **On message** and **Off message** (ACTIVE and INACTIVE to start with). A rule reads it as *last said "ACTIVE"* or *last said "INACTIVE"*. It reads off until the board hears one of them, and other messages change nothing.
 
