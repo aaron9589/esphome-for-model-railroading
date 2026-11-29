@@ -216,8 +216,10 @@
     const col = nodes.map(() => 0);
     let count = 0;
     for (const step of w.steps) {
-      // A line started beside another takes a place on that one too.
-      const lanes = [...new Set([...(step.beside !== undefined ? [step.beside] : []), ...step.inputs.map((x) => x.lane), ...step.out])];
+      // A line started beside another takes a place on that one too. A join
+      // comes after every line between its two has stopped, so those two meet.
+      const between = isJoin(step.node) ? w.order.slice(w.order.indexOf(step.inputs[0].lane) + 1, w.order.indexOf(step.inputs[1].lane)) : [];
+      const lanes = [...new Set([...(step.beside !== undefined ? [step.beside] : []), ...step.inputs.map((x) => x.lane), ...step.out, ...between])];
       const c = Math.max(0, ...lanes.map((lane) => next.get(lane) ?? 0));
       col[step.index] = c;
       for (const lane of lanes) next.set(lane, c + 1);
@@ -234,7 +236,7 @@
    */
   function pack(row) {
     const nodes = list(row);
-    if (!nodes.length || problems(nodes).length) return nodes;
+    if (!nodes.length || shapeProblems(nodes).length) return nodes;
     const { col } = columns(nodes);
     const w = walk(nodes);
     const stepOf = new Map(w.steps.map((step) => [step.index, step]));
@@ -380,15 +382,32 @@
 
   // ===== Problems =============================================================
 
-  /** The row's own problems: [{ level, text, where: { node } }]. */
-  function problems(row) {
+  const problem = (node, text) => ({ level: "error", text, where: node === null ? {} : { node } });
+
+  /**
+   * The row's problems of shape: empty, a piece that is not one, a piece on
+   * a line that is not there. A row without them can be walked, drawn and
+   * changed; pieces go only where they leave none.
+   */
+  function shapeProblems(row) {
     const nodes = list(row);
     const out = [];
-    const error = (node, text) => out.push({ level: "error", text, where: node === null ? {} : { node } });
-    if (!nodes.length) error(null, TEXT.empty);
-    nodes.forEach((node, i) => { if (!known(node)) error(i, TEXT.unknown(i + 1, isObject(node) ? String(node.node ?? "") : "")); });
+    if (!nodes.length) out.push(problem(null, TEXT.empty));
+    nodes.forEach((node, i) => { if (!known(node)) out.push(problem(i, TEXT.unknown(i + 1, isObject(node) ? String(node.node ?? "") : ""))); });
     if (out.length) return out;
-    for (const i of walk(nodes).missing) error(i, TEXT.noLine(i + 1, lineOf(nodes[i]) + 1));
+    for (const i of walk(nodes).missing) out.push(problem(i, TEXT.noLine(i + 1, lineOf(nodes[i]) + 1)));
+    return out;
+  }
+
+  /**
+   * The row's own problems: [{ level, text, where: { node } }]. Its shape's,
+   * then what is not finished (a module is made only without any): a line
+   * with no board on it, a line joined to nothing.
+   */
+  function problems(row) {
+    const nodes = list(row);
+    const out = shapeProblems(nodes);
+    const error = (node, text) => out.push(problem(node, text));
     if (out.length) return out;
     // Every track a block at least, and joined to something.
     for (const track of rawDescription(nodes).tracks) {
@@ -404,7 +423,7 @@
     if (!known(node)) return false;
     const nodes = copy(row);
     nodes.splice(Math.max(0, Math.min(at, nodes.length)), 0, { node: node.node, ...(node.turned === true ? { turned: true } : {}), line: lineOf(node) });
-    return problems(nodes).length === 0;
+    return shapeProblems(nodes).length === 0;
   }
 
   /** The lines at index `at` of the row (before the board there): how many. */
@@ -689,7 +708,7 @@
   function canRemove(row, i) {
     const nodes = list(row);
     if (i < 0 || i >= nodes.length || nodes.length < 2) return false;
-    return problems(nodes.filter((_, k) => k !== i)).length === 0;
+    return shapeProblems(nodes.filter((_, k) => k !== i)).length === 0;
   }
 
   /**
@@ -712,13 +731,21 @@
     return named(nodes);
   }
 
-  /** The row with node `from` moved to index `to` (counted in the row without it), on line `line` (else its own), named. */
-  function moveNode(row, from, to, line) {
+  /**
+   * The row with node `from` moved to index `to` (counted in the row without
+   * it), on line `line` (else its own), named. `turned` (a line end): whether
+   * it starts a line there, else as it was.
+   */
+  function moveNode(row, from, to, line, turned) {
     const nodes = copy(row);
     const node = nodes[from];
     if (!node) return named(nodes);
     const rest = removeNode(nodes, from);
     const moved = { ...placed(node), ...(line !== undefined ? { line } : {}), names: isObject(node.names) ? { ...node.names } : {} };
+    if (isLineEnd(node) && turned !== undefined) {
+      if (turned) moved.turned = true;
+      else delete moved.turned;
+    }
     if (!moved.line) delete moved.line;
     delete moved.names.left;
     delete moved.names.right;
@@ -726,7 +753,7 @@
   }
 
   /** Can node `from` move to index `to` (in the row without it), on line `line`? */
-  const canMove = (row, from, to, line) => problems(moveNode(row, from, to, line)).length === 0;
+  const canMove = (row, from, to, line, turned) => shapeProblems(moveNode(row, from, to, line, turned)).length === 0;
 
   /**
    * Can node `i` be flipped, with the lines there: a Complex cascade
@@ -737,7 +764,7 @@
     const nodes = list(row);
     if (nodes[i]?.node !== "complex" && !isLineEnd(nodes[i])) return false;
     const turned = nodes.map((n, k) => (k === i ? { ...n, turned: n.turned !== true } : n));
-    return problems(turned).length === 0;
+    return shapeProblems(turned).length === 0;
   }
 
   /**
@@ -816,7 +843,7 @@
   }
 
   global.EsphomeMrMssRow = {
-    TEXT, NODE_IDS, LINE_END_IDS, BOARD_IDS, SAMPLE_IDS, PRESETS, sidesOf, endTrack, lineOf, isJoin, isLineEnd, isStart, walk, columns, pack, linesAt, partsOf, named, preset, fits, problems, missing, describe, descriptionOf, parts, needs, use, rename,
+    TEXT, NODE_IDS, LINE_END_IDS, BOARD_IDS, SAMPLE_IDS, PRESETS, sidesOf, endTrack, lineOf, isJoin, isLineEnd, isStart, walk, columns, pack, linesAt, partsOf, named, preset, fits, shapeProblems, problems, missing, describe, descriptionOf, parts, needs, use, rename,
     canAdd, addNode, canRemove, removeNode, canTurn, turnNode, insertNode, moveNode, canMove,
   };
 })(typeof globalThis !== "undefined" ? globalThis : window);

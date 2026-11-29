@@ -74,8 +74,11 @@
     makeNote: "Happy with the boards? Make the module: its sensors, turnouts and signals are added with free pins, and then you wire it.",
     // Pick your module.
     boardsHeading: "MSS boards",
-    paletteHint: "Drag a board onto a line of your module, into any gap that lights up green. A Complex cascade splits the line it is dropped on in two, or, dropped between two lines, joins them. Or click a board to add it on the right of the bottom line.",
+    paletteHint: "Drag a board onto a line of your module, into any gap that lights up green. A Complex cascade splits the line it is dropped on in two, or, dropped between two lines, joins them. A line end (not an MSS board, and nothing to wire) stops the line it is dropped on, or, dropped between two lines or above the top one, starts a new line there. Or click a board to add it on the right.",
     samplesHeading: "Samples",
+    lineEndsHeading: "Line ends",
+    startHere: "Drop a line end here to start a new line here",
+    endDoesNotFit: (title) => `A ${title} does not fit on the right of the module: drag it onto a line, after a board on it.`,
     dropHere: "Drag an MSS board or a sample here",
     dropToRemove: "Drop a board here to take it out of the module",
     joinHere: "Drop a Complex cascade here to join these two lines",
@@ -103,6 +106,7 @@
     remove: "Remove",
     cannotRemove: "Removing it would leave boards on a line that is no longer there: remove those first.",
     cannotTurn: "Flipped, it would join its line with the one above, and there is no line above it there.",
+    cannotTurnLineEnd: "Flipped, it would start a line with no MSS board on it, or leave boards on a line that is no longer there.",
     left: (names) => `These stay on their pages, no longer used by the module: ${names}. Remove them there if this board no longer has them.`,
     // A module described by hand.
     handWritten: "This module was described by hand, which MSS Logic no longer does. It still runs as described. Start from a pattern to make it one of the standard MSS modules.",
@@ -519,17 +523,27 @@
   // the new row, or null where it does not fit.
   function dropped(row, at, line, join) {
     if (drag?.kind === "sample") return row.length === 0 ? R().preset(drag.id) : null;
+    const lineEnd = (id) => R().LINE_END_IDS.includes(id);
     if (drag?.kind === "board") {
-      const node = join !== undefined ? { node: "complex", turned: true, line: join } : { node: drag.id, line };
-      if (join !== undefined && drag.id !== "complex") return null;
+      // Between lines: a Complex cascade joins them, a line end starts a line there.
+      const node = join === undefined ? { node: drag.id, line }
+        : drag.id === "complex" ? { node: "complex", turned: true, line: join }
+          : lineEnd(drag.id) ? { node: drag.id, turned: true, line: join } : null;
+      if (!node) return null;
       return R().fits(row, at, node) ? R().insertNode(row, at, node) : null;
     }
     if (drag?.kind === "move") {
       const moving = row[drag.from];
-      // A join goes onto two lines, a board onto one.
-      if ((join !== undefined) !== R().isJoin(moving)) return null;
       const to = at > drag.from ? at - 1 : at;
       const onto = join !== undefined ? join : line;
+      // A line end moved between lines starts a line there, onto a line stops it.
+      if (R().isLineEnd(moving)) {
+        const turned = join !== undefined;
+        if (to === drag.from && onto === R().lineOf(moving) && turned === R().isStart(moving)) return null;
+        return R().canMove(row, drag.from, to, onto, turned) ? R().moveNode(row, drag.from, to, onto, turned) : null;
+      }
+      // A join goes onto two lines, a board onto one.
+      if ((join !== undefined) !== R().isJoin(moving)) return null;
       if (to === drag.from && onto === R().lineOf(moving)) return null;
       return R().canMove(row, drag.from, to, onto) ? R().moveNode(row, drag.from, to, onto) : null;
     }
@@ -548,7 +562,10 @@
     }
     root.classList.toggle("is-dragging", !!drag);
     root.classList.toggle("is-moving", drag?.kind === "move");
-    root.classList.toggle("is-joining", (drag?.kind === "board" && drag.id === "complex") || (drag?.kind === "move" && R().isJoin(row[drag.from])));
+    // The gaps between lines (and above the top one): for a Complex cascade to join, a line end to start a line.
+    const between = (id) => id === "complex" || R().LINE_END_IDS.includes(id);
+    const moving = drag?.kind === "move" ? row[drag.from] : null;
+    root.classList.toggle("is-joining", (drag?.kind === "board" && between(drag.id)) || (!!moving && (R().isJoin(moving) || R().isLineEnd(moving))));
   }
 
   function dropAt(config, ctx, row, zone) {
@@ -640,8 +657,37 @@
       samples.append(card);
     }
     samplesGroup.append(samples);
+    // The line ends: not boards, but placed the same way.
+    const endsGroup = el("div", "mss-palette-group is-line-ends");
+    endsGroup.append(el("h5", "", TEXT.lineEndsHeading));
+    const lineEnds = el("div", "mss-presets is-line-ends");
+    for (const id of R().LINE_END_IDS) {
+      const words = R().TEXT.nodes[id];
+      const card = el("div", "mss-preset is-palette");
+      card.append(el("strong", "", words.title), P().piece(id));
+      card.title = words.about;
+      card.id = `logic-mss-preset-${id}`;
+      card.draggable = true;
+      card.tabIndex = 0;
+      card.setAttribute("role", "button");
+      card.addEventListener("dragstart", (event) => start(event, { kind: "board", id }));
+      card.addEventListener("dragend", stop);
+      // Without a mouse: click (or Enter) stops the top line that can be stopped, on the right.
+      const add = () => {
+        const lines = R().linesAt(row, row.length);
+        for (let line = lines - 1; line >= 0; line -= 1) {
+          const node = { node: id, line };
+          if (R().fits(row, row.length, node)) return setRow(config, ctx, R().insertNode(row, row.length, node));
+        }
+        return ctx.flash?.("err", TEXT.endDoesNotFit(words.title));
+      };
+      card.addEventListener("click", add);
+      card.addEventListener("keydown", (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); add(); } });
+      lineEnds.append(card);
+    }
+    endsGroup.append(lineEnds);
     const groups = el("div", "mss-palette-groups");
-    groups.append(boardsGroup, samplesGroup);
+    groups.append(boardsGroup, samplesGroup, endsGroup);
     palette.append(groups);
 
     // The module as a grid: a row for each line (the bottom line lowest), a
@@ -656,23 +702,24 @@
     const w = R().walk(row);
     const levels = Math.max(1, w.order.length);
     const rank = new Map(w.order.map((id, k) => [id, k]));
-    // Grid rows: a line, then a thin row under it where two lines can be joined.
-    const lineRow = (laneId) => 2 * (levels - 1 - (rank.get(laneId) ?? 0)) + 1;
+    // Grid rows: a thin row above the top line (to start a line above it),
+    // then each line with a thin row under it, where two lines can be joined.
+    const lineRow = (laneId) => 2 * (levels - 1 - (rank.get(laneId) ?? 0)) + 2;
     const { col, count } = row.length ? R().columns(row) : { col: [], count: 0 };
     lane.style.gridTemplateColumns = Array.from({ length: 2 * count + 1 }, (_, k) => (k % 2 ? "minmax(170px, 210px)" : "auto")).join(" ");
-    lane.style.gridTemplateRows = Array.from({ length: 2 * levels - 1 }, (_, k) => (k % 2 ? "22px" : "minmax(96px, auto)")).join(" ");
+    lane.style.gridTemplateRows = Array.from({ length: 2 * levels }, (_, k) => (k % 2 ? "minmax(96px, auto)" : "22px")).join(" ");
     const place = (node, column, rowFrom, rowTo = rowFrom) => {
       node.style.gridColumn = String(column);
       node.style.gridRow = `${Math.min(rowFrom, rowTo)} / ${Math.max(rowFrom, rowTo) + 1}`;
       lane.append(node);
     };
     const zone = (at, attrs, big = false) => {
-      const z = el("div", `mss-drop${big ? " is-empty" : ""}${attrs.join !== undefined ? " is-join" : ""}`, big ? TEXT.dropHere : "");
+      const z = el("div", `mss-drop${big ? " is-empty" : ""}${attrs.join !== undefined ? " is-join" : ""}${attrs.top ? " is-top" : ""}`, big ? TEXT.dropHere : "");
       z.dataset.at = String(at);
       if (attrs.line !== undefined) z.dataset.line = String(attrs.line);
       if (attrs.join !== undefined) {
         z.dataset.join = String(attrs.join);
-        z.title = TEXT.joinHere;
+        z.title = attrs.top ? TEXT.startHere : TEXT.joinHere;
       }
       z.addEventListener("dragover", (event) => {
         if (!z.classList.contains("is-valid")) return;
@@ -694,9 +741,10 @@
       for (const laneId of w.order) {
         const from = w.steps.find((st) => st.out.includes(laneId) && !st.inputs.some((x) => x.lane === laneId));
         const to = w.steps.find((st) => st.inputs.some((x) => x.lane === laneId) && !st.out.includes(laneId));
-        // A line split off starts just after its Complex cascade, and one joined ends just before it.
-        const start = w.left.includes(laneId) || !from ? 1 : 2 * col[from.index] + 3;
-        const end = w.right.includes(laneId) || !to ? last : 2 * col[to.index] + 1;
+        // A line split off starts just after its Complex cascade, and one joined ends just before it;
+        // a line a line end starts or stops runs to the middle of its card.
+        const start = w.left.includes(laneId) || !from ? 1 : 2 * col[from.index] + (R().isLineEnd(from.node) ? 2 : 3);
+        const end = w.right.includes(laneId) || !to ? last : 2 * col[to.index] + (R().isLineEnd(to.node) ? 2 : 1);
         const track = el("div", "mss-line");
         track.style.gridColumn = `${start} / ${end + 1}`;
         track.style.gridRow = String(lineRow(laneId));
@@ -706,7 +754,7 @@
     // The gaps on each line: before its first board (a line from end A),
     // after each board on it, each dropping into the row right there.
     const lineAt = (at, laneId) => R().walk(row.slice(0, at)).right.indexOf(laneId);
-    if (!row.length) place(zone(0, { line: 0 }, true), 1, 1);
+    if (!row.length) place(zone(0, { line: 0 }, true), 1, 2);
     for (const laneId of row.length ? w.order : []) {
       const on = w.steps.filter((st) => st.inputs.some((x) => x.lane === laneId) || st.out.includes(laneId));
       if (w.left.includes(laneId) && on.length) place(zone(on[0].index, { line: lineAt(on[0].index, laneId) }), 2 * col[on[0].index] + 1, lineRow(laneId));
@@ -724,8 +772,10 @@
       if (!row.slice(0, at).every((_, i) => col[i] < g)) continue;
       const lanesHere = R().walk(row.slice(0, at)).right;
       for (let k = 0; k + 1 < lanesHere.length; k += 1) place(zone(at, { join: k }), 2 * g + 1, lineRow(lanesHere[k + 1]) + 1);
+      // Above the top line there: a line end starts a line above it.
+      if (lanesHere.length) place(zone(at, { join: lanesHere.length - 1, top: true }), 2 * g + 1, lineRow(lanesHere[lanesHere.length - 1]) - 1);
     }
-    const titleOf = (node) => R().TEXT.nodes[node?.node]?.title || String(node?.node ?? "");
+    const titleOf = (node) => (node?.node === "exit" ? R().TEXT.ownEnd(node.names?.end || "") : R().TEXT.nodes[node?.node]?.title || String(node?.node ?? ""));
     for (const step of w.steps) {
       const i = step.index;
       const node = step.node;
@@ -739,14 +789,16 @@
       card.addEventListener("dragstart", (event) => start(event, { kind: "move", from: i }));
       card.addEventListener("dragend", stop);
       card.append(el("strong", "", TEXT.nodeWords(i + 1, titleOf(node), node?.turned === true)));
-      const picture = R().NODE_IDS.includes(node?.node) ? P().draw(R().named([{ node: node.node, ...(node.turned ? { turned: true } : {}) }]), { bare: true }) : null;
+      const picture = R().NODE_IDS.includes(node?.node) ? P().draw(R().named([{ node: node.node, ...(node.turned ? { turned: true } : {}) }]), { bare: true })
+        : R().isLineEnd(node) ? P().piece(node.node, node.turned === true) : null;
       if (picture) card.append(picture);
+      if (R().isLineEnd(node)) card.classList.add("is-line-end");
       const actions = el("div", "mss-board-actions");
-      if (node?.node === "complex") {
+      if (node?.node === "complex" || R().isLineEnd(node)) {
         const turn = button(TEXT.turn, () => flip(config, ctx, row, i));
         turn.id = `logic-mss-flip-${i}`;
         turn.disabled = !R().canTurn(row, i);
-        if (turn.disabled) turn.title = TEXT.cannotTurn;
+        if (turn.disabled) turn.title = R().isLineEnd(node) ? TEXT.cannotTurnLineEnd : TEXT.cannotTurn;
         actions.append(turn);
       }
       const remove = button(TEXT.remove, () => removeAt(config, ctx, row, i));

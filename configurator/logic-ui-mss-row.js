@@ -27,16 +27,19 @@
   const Y = Object.freeze({ main: 1, siding: 0 });
 
   /**
-   * Where everything goes, for a row with no problems (else null):
+   * Where everything goes, for a row with no problems of shape (else null):
    * { width, rows (1 or 2), nodes: [{ index, x, title, turned }],
    *   blocks: [{ name, road, path: [[x, y], ...] }],
    *   irs: [{ name, node, at }], points: [{ name, node, at, legs: { closed, thrown } }],
    *   signals: [{ name, node, key, at, facing: "left" | "right", heads, side: "above" | "below" }],
-   *   ends: [{ name, at: [x, y], roads }] }.
+   *   stops: [{ node, at, facing: "left" | "right" }] (a buffer stop where a line stops, facing the way the line ran),
+   *   ends: [{ name, side: "left" | "right", node?, at: [x, y], tracks: [{ track, at }] }] }
+   * (an own end says which line end made it, `node`).
    */
   function layout(row) {
     const nodes = list(row);
-    if (!R() || R().problems(nodes).length) return null;
+    // A row not finished yet (a line with no board on it) is drawn as it is.
+    if (!R() || R().shapeProblems(nodes).length) return null;
     const w = R().walk(nodes);
     // Each line at its own height: the bottom line lowest, a diverging line
     // just above the line it left.
@@ -45,7 +48,7 @@
     const yOf = (lane) => (levels === 1 ? 1 : levels - 1 - rank.get(lane));
     // Boards on different lines stand side by side, a column each place along the module.
     const { col, count } = R().columns(nodes);
-    const out = { width: count * W, rows: levels, nodes: [], blocks: [], irs: [], points: [], signals: [], crossovers: [], ends: [] };
+    const out = { width: count * W, rows: levels, nodes: [], blocks: [], irs: [], points: [], signals: [], crossovers: [], stops: [], ends: [] };
     const open = new Map(); // lane -> { path, name }
     w.left.forEach((lane) => open.set(lane, { path: [[0, yOf(lane)]], name: "" }));
     const close = (lane, more) => {
@@ -64,7 +67,19 @@
       const x = col[i] * W;
       const mid = x + W / 2;
       const n = isObject(node.names) ? node.names : {};
-      out.nodes.push({ index: i, x, title: R().TEXT.nodes[node.node].title, turned: node.turned === true, line: step.line });
+      const title = node.node === "exit" ? R().TEXT.ownEnd(n.end || "") : R().TEXT.nodes[node.node].title;
+      out.nodes.push({ index: i, x, title, turned: node.turned === true, line: step.line });
+      // A line end: the line stops at the middle of its place, or starts there.
+      if (R().isLineEnd(node)) {
+        const lane = R().isStart(node) ? step.out[0] : step.inputs[0].lane;
+        const y = yOf(lane);
+        if (R().isStart(node)) open.set(lane, { path: [[mid, y]], name: "" });
+        else close(lane, [[mid, y]]);
+        const side = R().isStart(node) ? "left" : "right";
+        if (node.node === "stop") out.stops.push({ node: i, at: [mid, y], facing: side });
+        else out.ends.push({ name: n.end || "", side, node: i, at: [mid, y], tracks: [{ track: 1, at: [mid, y] }] });
+        continue;
+      }
       // A line's first block takes the name the first board on it gives it.
       step.inputs.forEach((input, k) => {
         if (input.fresh) open.get(input.lane).name = node.node === "crossover" ? n.block : list(n.left)[k];
@@ -109,12 +124,12 @@
     }
     const end = out.width;
     for (const lane of w.right) close(lane, [[end, yOf(lane)]]);
-    // End A's tracks from the bottom line, end B's from the top (looking out of each).
-    out.ends.push(
-      { name: "A", tracks: w.left.map((lane, k) => ({ track: k + 1, at: [0, yOf(lane)] })) },
-      { name: "B", tracks: w.right.map((lane, k) => ({ track: w.right.length - k, at: [end, yOf(lane)] })) },
-    );
-    for (const e of out.ends) e.at = e.tracks[0].at;
+    // End A's tracks from the bottom line, end B's from the top (looking out of
+    // each); no end B when every line has stopped or left by its own end.
+    const edges = [{ name: "A", side: "left", tracks: w.left.map((lane, k) => ({ track: k + 1, at: [0, yOf(lane)] })) }];
+    if (w.right.length) edges.push({ name: "B", side: "right", tracks: w.right.map((lane, k) => ({ track: w.right.length - k, at: [end, yOf(lane)] })) });
+    for (const e of edges) e.at = e.tracks[0].at;
+    out.ends = [...edges, ...out.ends.sort((a, b) => a.name.localeCompare(b.name))];
     return out;
   }
 
@@ -235,11 +250,29 @@
       badge(g, s.name, [s.at[0], s.at[1] + dy], [away * 26, 0]);
       root.append(g);
     }
-    // Each end, with its Pair button and LED (`end:A:pair`, `end:A:led`) badged beside it.
+    // A buffer stop where a line stops: a bar across the end of the track.
+    for (const b of shape.stops) {
+      const g = svg("g", { class: "mss-row-stop" });
+      const x = px(b.at[0]) + (b.facing === "right" ? 3 : -3);
+      g.append(svg("line", { x1: x, y1: px(b.at[1]) - 9, x2: x, y2: px(b.at[1]) + 9 }));
+      root.append(g);
+    }
+    // Each end, with its Pair button and LED (`end:A:pair`, `end:A:led`) badged
+    // beside it: end A at the left edge, end B at the right, an own end where
+    // its line leaves (or comes in).
     for (const e of shape.ends) {
-      const anchor = e.name === "A" ? "end" : "start";
-      const x = px(e.at[0]) + (e.name === "A" ? -8 : 8);
+      const leftSide = e.side === "left";
+      const anchor = leftSide ? "end" : "start";
+      // An own end: an arrow off the module, its name beyond it.
+      const own = e.node !== undefined;
+      const x = px(e.at[0]) + (leftSide ? -1 : 1) * (own ? 34 : 8);
       const g = part(svg("g", { class: "mss-row-end-part" }), `end:${e.name}`);
+      if (own) {
+        const dir = leftSide ? -1 : 1;
+        const [x0, y0] = [px(e.at[0]), px(e.at[1])];
+        g.append(svg("polyline", { class: "mss-row-exit", points: `${x0},${y0} ${x0 + dir * 16},${y0}` }),
+          svg("polygon", { class: "mss-row-exit-head", points: `${x0 + dir * 16},${y0 - 6} ${x0 + dir * 26},${y0} ${x0 + dir * 16},${y0 + 6}` }));
+      }
       for (const which of ["pair", "led"]) {
         const key = `end:${e.name}:${which}`;
         if (lit.has(key)) g.classList.add("is-lit");
@@ -248,7 +281,7 @@
       ["pair", "led"].forEach((which, k) => {
         const key = `end:${e.name}:${which}`;
         if (badges[key] === undefined) return;
-        const bx = e.name === "A" ? e.at[0] - 0.95 + k * 0.4 : e.at[0] + 0.55 + k * 0.4;
+        const bx = (leftSide ? e.at[0] - 0.95 : e.at[0] + 0.55) + (own ? (leftSide ? -0.5 : 0.5) : 0) + k * 0.4;
         const bg = part(svg("g", { class: "mss-row-end-pin" }), key);
         badge(bg, key, [bx - 0.25, e.at[1] + 0.75]);
         g.append(bg);
@@ -263,5 +296,35 @@
     return root;
   }
 
-  global.EsphomeMrLogicUiMssRow = { TEXT, W, D, OFF, layout, draw };
+  /**
+   * A line end's small picture, for its card: a track that stops at a buffer
+   * stop, or leaves by an end of its own (an arrow off the module); flipped,
+   * the track starts there instead.
+   */
+  function piece(id, turned = false) {
+    const width = 120;
+    const height = 44;
+    const root = svg("svg", { class: "mss-row-picture is-bare is-piece", viewBox: `0 0 ${width} ${height}`, width, height, role: "img", "aria-label": TEXT.label });
+    const y = height / 2;
+    const [from, to] = turned ? [60, width - 8] : [8, 60];
+    const g = svg("g", { class: "mss-row-block" });
+    g.append(svg("polyline", { class: "mss-row-track", points: `${from},${y} ${to},${y}` }));
+    root.append(g);
+    const at = turned ? from : to;
+    if (id === "stop") {
+      const stop = svg("g", { class: "mss-row-stop" });
+      const x = at + (turned ? -3 : 3);
+      stop.append(svg("line", { x1: x, y1: y - 10, x2: x, y2: y + 10 }));
+      root.append(stop);
+    } else {
+      // An arrow off the module at its own end.
+      const dir = turned ? -1 : 1;
+      const tip = at + dir * 16;
+      root.append(svg("polyline", { class: "mss-row-exit", points: `${at},${y} ${tip},${y}` }));
+      root.append(svg("polygon", { class: "mss-row-exit-head", points: `${tip},${y - 7} ${tip + dir * 10},${y} ${tip},${y + 7}` }));
+    }
+    return root;
+  }
+
+  global.EsphomeMrLogicUiMssRow = { TEXT, W, D, OFF, layout, draw, piece };
 })(typeof globalThis !== "undefined" ? globalThis : window);
