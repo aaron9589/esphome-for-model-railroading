@@ -263,6 +263,13 @@ class Compiler {
   std::vector<std::vector<RawTrack>> end_tracks_;
 
   uint16_t intern(const std::string &s) { return t_.names.intern(s); }
+  static bool same_leaf(const Node &a, const Node &b) {
+    return a.kind == b.kind && a.is == b.is && a.tags == b.tags && a.logic_block == b.logic_block && a.board == b.board &&
+           a.item == b.item && a.remote == b.remote && a.hears_mast == b.hears_mast && a.first == b.first &&
+           a.count == b.count && a.if_node == b.if_node && a.timed == b.timed && a.not_from == b.not_from &&
+           a.for_ms == b.for_ms && a.within == b.within && a.within_ms == b.within_ms && a.from_first == b.from_first &&
+           a.from_count == b.from_count;
+  }
   // Per node, while compiling: the item's name and its board's.
   std::vector<std::pair<uint16_t, uint16_t>> node_names_;
   uint16_t read_name() { return intern(r_.text()); }
@@ -912,6 +919,16 @@ class Compiler {
     n.within = within ? 1 : 0;
     n.within_ms = within_ms;
     n.not_from = not_from && n.kind == Node::BLOCK && !n.remote ? 1 : 0;
+    // Identical leaf conditions share one node. A station's routes repeat the
+    // same few conditions (1,167 nodes, 173 different), and a node for each
+    // mention ran an ESP32 out of memory (F2, on the bench). A node's value
+    // depends only on what it says and the inputs: the engine works out each
+    // node's state once a scan, so one node read by several rules is the same.
+    if (n.kind != Node::ALL && n.kind != Node::ANY && n.kind != Node::NOT) {
+      const std::pair<uint16_t, uint16_t> names(item_name, board_name);
+      for (size_t i = 0; i < t_.nodes.size(); i++)
+        if (same_leaf(t_.nodes[i], n) && node_names_[i] == names && node_from_[i] == from) return static_cast<uint16_t>(i);
+    }
     t_.nodes.push_back(n);
     node_names_.emplace_back(item_name, board_name);
     node_from_.push_back(std::move(from));

@@ -8,6 +8,7 @@
 import assert from "node:assert/strict";
 import { loadModules, test } from "./harness.js";
 import { planBoard, readPlanCase } from "./plan-cases.js";
+import { station } from "./plan-station.js";
 import { LOGIC_UI_FILES } from "./logic-page.test.js";
 
 const ctx = loadModules(...LOGIC_UI_FILES);
@@ -85,3 +86,22 @@ test("a linked board with a drawing gives its built blocks and sections", () => 
 });
 
 if (!process.exitCode) console.log("\nAll drawn-board tests passed.");
+
+test("a board whose rules are too big for one ESP32 to start is refused, and the station is not (F2, on the bench)", () => {
+  const big = (config) => plain(M.validateConfig(config).errors.filter((e) => e.includes("too big for one ESP32")));
+  const home = planBoard(ctx, station());
+  assert.ok(L.tableBytes(home) < L.MAX_TABLE_BYTES, `the station is ${L.tableBytes(home)} bytes`);
+  assert.deepEqual(big(home), []);
+  // A line of 36 blocks with a signal each way at every break: about 270 rules,
+  // more than an ESP32 could read at boot on the bench.
+  const N = 36;
+  const breaks = Array.from({ length: N - 1 }, (_, k) => ({ at: [(k + 1) * 4, 0], sensors: [], signals: [{ mast: `E${k + 1}`, facing: [(k + 1) * 4 + 1, 0] }, { mast: `W${k + 1}`, facing: [(k + 1) * 4 - 1, 0] }] }));
+  const blocks = Array.from({ length: N }, (_, i) => ({ name: `B${i}`, at: [[i * 4, 0], [i * 4 + 1, 0]], sensors: [`B${i} current`] }));
+  const line = planBoard(ctx, {
+    sensors: blocks.map((b) => b.sensors[0]), masts: breaks.flatMap((b) => b.signals.map((s) => s.mast)),
+    plan: { track: [[[0, 0], [N * 4, 0]]], points: [], breaks, blocks, ends: [{ at: [0, 0], beyond: "plain" }, { at: [N * 4, 0], beyond: "plain" }] },
+  });
+  assert.ok(L.tableBytes(line) > L.MAX_TABLE_BYTES);
+  assert.equal(big(line).length, 1);
+  assert.match(big(line)[0], /its rules come to \d+ KB, and a board can start with 64 KB at most/);
+});

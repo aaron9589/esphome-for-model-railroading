@@ -1494,6 +1494,26 @@
     };
   }
 
+  // The most rule table one ESP32 can start with (F2, measured on the bench
+  // with ESPHome 2026.11): it reads the table at boot, and runs out of memory
+  // and restarts for ever on a bigger one. The 18-block station is 60 KB.
+  const MAX_TABLE_BYTES = 64 * 1024;
+  function tableBytes(config) {
+    const json = logicTableJson(config);
+    let bytes = 0;
+    for (const ch of json) {
+      const c = ch.codePointAt(0);
+      bytes += c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4;
+    }
+    return bytes;
+  }
+  function validateTableSize(config, r) {
+    const bytes = tableBytes(config);
+    if (bytes <= MAX_TABLE_BYTES) return;
+    const kb = Math.ceil(bytes / 1024);
+    r.error(SETTINGS, `The logic on this board is too big for one ESP32: its rules come to ${kb} KB, and a board can start with ${MAX_TABLE_BYTES / 1024} KB at most. A bigger board runs out of memory when it starts. Move part of the layout to a second board, and link the two under Linked boards.`);
+  }
+
   function validate(config, errors, warnings, links) {
     const base = reporter(errors, warnings, links);
     const mss = M().logicMode(config) === "mss";
@@ -1524,6 +1544,7 @@
       // runs on its built rules too (work item 4.5): its plant ends are
       // inputs (3.4), and parts keep a busy junction module within budget.
       if (!mss) validateBlockSignals(config, r);
+      validateTableSize(config, r);
       validateChecker(config, r, errors);
     }
     const shares = M().sharesWithOtherBoards(config);
@@ -2606,6 +2627,8 @@
     lockedTurnoutNames,
     panelTurnoutNames,
     pairedTurnout,
+    MAX_TABLE_BYTES,
+    tableBytes,
     virtualMasts,
     isBootMast,
     emitBootMast,

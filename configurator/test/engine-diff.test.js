@@ -10,7 +10,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { configuratorDir, loadModules, test } from "./harness.js";
-import { builtPlanCases } from "./plan-cases.js";
+import { builtPlanCases, planBoard } from "./plan-cases.js";
+import { station } from "./plan-station.js";
 import { builtMssCases } from "./mss-cases.js";
 
 const bin = process.env.ENGINE_TESTS_BIN;
@@ -366,6 +367,10 @@ if (!bin) {
     }
   });
   for (const { name, data } of plans) boards.push([`plan/${name}`, { board: data.board, start: data.start }]);
+  // The 18-block station: its routes repeat the same few conditions, which the
+  // C++ core keeps as one node each (F2), so it is the board to cross-check that on.
+  const ctx = loadModules("generator.js", "logic-yaml.js", "logic.js", "logic-checker.js", "logic-starters.js", "logic-starters-sections.js", "logic-starters-signals.js", "mss-builder.js", "plan-builder.js");
+  boards.push(["plan/station", { board: JSON.parse(JSON.stringify(ctx.EsphomeMrLogicYaml.logicTable(planBoard(ctx, station())))), start: {} }]);
   // MSS Logic's cases (descriptions and rows of nodes), built the same way:
   // mss-builder.test.js replays them in JS.
   const mss = builtMssCases();
