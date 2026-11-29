@@ -1,0 +1,92 @@
+{
+  "name": "MSS row: a stub siding off a Complex cascade",
+  "covers": [
+    "line ends: a stub siding off a Complex cascade"
+  ],
+  "about": "A Complex cascade, a Cascade on its diverging line, and Line stops on that line (docs/mss-patterns-spec.md, Line ends): the diverging line is a stub siding of two blocks, Siding 1 and Siding 2, with a signal each way at IR 2. Both ends the end of the line (Stop), Advance Approach and Approach Diverging not used. Points closed: Signal 1 to B and Signal 1 to A main, reading the end of the line, Approach; Signal 1 to A siding, its route not set, Stop; Signal 2 to B, facing the buffer stop with no signal beyond, Approach; Signal 2 to A, reading Stop at the points, Approach. Points thrown into the stub: Signal 1 to B, on a diverging route whose next signal (Signal 2 to B) shows Approach, Diverging Clear; Signal 1 to A siding, on a diverging route to the end of the line, Diverging Approach; Signal 2 to A, reading a diverging aspect, Approach; Signal 1 to A main Stop. A train in Siding 2: Signal 2 to B Stop, so Signal 1 to B Diverging Approach. Then a train in Siding 1 too: Signal 1 to B, its route's first block occupied, Stop, and Signal 2 to A, protecting Siding 1, Stop; Signal 1 to A siding, protecting Block 1, still Diverging Approach.",
+  "module": {
+    "sensors": ["Block 1 current", "Block 2 current", "Siding 1 current", "Siding 2 current", "IR 1", "IR 2"],
+    "turnouts": ["Points 1"],
+    "masts": ["Signal 1 to B", "Signal 1 to A main", "Signal 1 to A siding", "Signal 2 to A", "Signal 2 to B"],
+    "mss": {
+      "row": [
+        {
+          "node": "complex",
+          "names": {
+            "left": ["Block 1 current"],
+            "ir": "IR 1",
+            "right": ["Block 2 current", "Siding 1 current"],
+            "signals": { "single": "Signal 1 to B", "main": "Signal 1 to A main", "siding": "Signal 1 to A siding" },
+            "points": "Points 1"
+          }
+        },
+        {
+          "node": "cascade",
+          "line": 1,
+          "names": {
+            "ir": "IR 2",
+            "right": ["Siding 2 current"],
+            "signals": { "toA": "Signal 2 to A", "toB": "Signal 2 to B" }
+          }
+        },
+        { "node": "stop", "line": 1 }
+      ]
+    }
+  },
+  "start": {
+    "board": "stub",
+    "links": { "A": "end", "B": "end" },
+    "turnouts": { "Points 1": "closed" }
+  },
+  "steps": [
+    {
+      "at": 8,
+      "expect": {
+        "masts": {
+          "Signal 1 to B": "R285",
+          "Signal 1 to A main": "R285",
+          "Signal 1 to A siding": "R292",
+          "Signal 2 to B": "R285",
+          "Signal 2 to A": "R285"
+        }
+      }
+    },
+    { "at": 10, "do": [{ "turnout": "Points 1", "is": "thrown" }] },
+    {
+      "at": 16,
+      "expect": {
+        "masts": {
+          "Signal 1 to B": "R283",
+          "Signal 1 to A main": "R292",
+          "Signal 1 to A siding": "R286",
+          "Signal 2 to B": "R285",
+          "Signal 2 to A": "R285"
+        }
+      }
+    },
+    { "at": 20, "do": [{ "sensor": "Siding 2 current", "is": "occupied" }] },
+    {
+      "at": 26,
+      "expect": {
+        "masts": {
+          "Signal 2 to B": "R292",
+          "Signal 1 to B": "R286",
+          "Signal 2 to A": "R285",
+          "Signal 1 to A siding": "R286"
+        }
+      }
+    },
+    { "at": 30, "do": [{ "sensor": "Siding 1 current", "is": "occupied" }] },
+    {
+      "at": 36,
+      "expect": {
+        "masts": {
+          "Signal 1 to B": "R292",
+          "Signal 2 to A": "R292",
+          "Signal 2 to B": "R292",
+          "Signal 1 to A siding": "R286"
+        }
+      }
+    }
+  ]
+}

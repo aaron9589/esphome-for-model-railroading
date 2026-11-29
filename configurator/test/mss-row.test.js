@@ -306,4 +306,117 @@ test("pack never changes the module: random rows", () => {
   assert.ok(moved > 20, `only ${moved} rows were reordered`);
 });
 
+test("line ends: a stub siding stops its line; an own end leaves by end C; flipped, each starts a line just above its own", () => {
+  const tracks = (row) => R.describe(R.named(row)).tracks.map((t) => [t.from, t.to, t.blocks.map((b) => b.sensors[0])]);
+  const ends = (row) => R.describe(R.named(row)).ends.map((e) => [e.name, e.tracks]);
+  const stub = [{ node: "complex" }, { node: "stop", line: 1 }];
+  same(tracks(stub)[1], [{ junction: "J1", leg: 3 }, null, ["Siding 1 current"]]);
+  same(ends(stub), [["A", 1], ["B", 1]]);
+  const branch = [{ node: "complex" }, { node: "exit", line: 1 }];
+  same(tracks(branch)[1], [{ junction: "J1", leg: 3 }, { end: "C", track: 1 }, ["Siding 1 current"]]);
+  same(ends(branch), [["A", 1], ["B", 1], ["C", 1]]);
+  same(R.named(branch)[1], { node: "exit", line: 1, names: { end: "C" } });
+  // Flipped: a line starts there and is read from its other side.
+  const facingLeft = [{ node: "cascade" }, { node: "stop", turned: true }, { node: "cascade", line: 1 }, { node: "complex", turned: true }];
+  const left = R.describe(R.named(facingLeft)).tracks[1];
+  same([left.from, left.to, left.blocks.map((b) => b.sensors[0])], [{ junction: "J1", leg: 3 }, null, ["Siding 2 current", "Siding 1 current"]]);
+  same(left.boundaries, [{ sensors: ["IR 2"], towardsFrom: "Signal 2 to B", towardsTo: "Signal 2 to A" }], "towards the junction is towards its From");
+  same(tracks([{ node: "exit", turned: true }, { node: "complex", turned: true }])[1], [{ end: "C", track: 1 }, { junction: "J1", leg: 3 }, ["Siding 1 current"]]);
+  // A terminus: every line stops, so there is no end B.
+  same(ends([{ node: "cascade" }, { node: "stop" }]), [["A", 1]]);
+  same(tracks([{ node: "cascade" }, { node: "stop" }]), [[{ end: "A", track: 1 }, null, ["Block 1 current", "Block 2 current"]]]);
+  // A line ended moves the lines above it down one.
+  same(R.walk(R.named([{ node: "complex" }, { node: "stop" }, { node: "cascade" }])).right.length, 1);
+  assert.equal(R.problems(R.named([{ node: "complex" }, { node: "stop" }, { node: "cascade" }])).length, 0);
+});
+
+test("line ends' problems: a line with no board on it, a line joined to nothing, a line not there", () => {
+  const texts = (row) => R.problems(R.named(row)).map((p) => [p.where.node, p.text]);
+  same(texts([{ node: "stop" }]), [[0, R.TEXT.emptyLine]]);
+  same(texts([{ node: "exit", turned: true }, { node: "cascade" }]), [[0, R.TEXT.emptyLine]], "the line from end C has no board on it");
+  same(texts([{ node: "cascade" }, { node: "stop", turned: true }, { node: "cascade", line: 1 }, { node: "stop", line: 1 }]), [[3, R.TEXT.joinedToNothing]]);
+  same(texts([{ node: "cascade" }, { node: "stop", turned: true, line: 1 }]), [[1, R.TEXT.noLine(2, 2)]]);
+  assert.equal(R.fits([{ node: "cascade" }], 1, { node: "stop", line: 0 }), true);
+  assert.equal(R.fits([], 0, { node: "stop", line: 0 }), false);
+});
+
+test("own ends keep their letters, and their pins, as other line ends come and go", () => {
+  let row = R.named([{ node: "complex" }, { node: "complex", line: 1 }, { node: "exit", line: 2 }]);
+  same(row[2].names, { end: "C" });
+  // Another own end takes the next letter free.
+  assert.equal(R.fits(row, 3, { node: "exit", line: 1 }), true);
+  row = R.insertNode(row, 3, { node: "exit", line: 1 });
+  same(row.filter((n) => n.node === "exit").map((n) => n.names.end), ["C", "D"]);
+  same(R.describe(row).ends.map((e) => [e.name, e.tracks]), [["A", 1], ["B", 1], ["C", 1], ["D", 1]]);
+  // C taken away, D keeps its letter (and so its pins); a new one takes C again.
+  const less = R.removeNode(row, 2);
+  same(less.filter((n) => n.node === "exit").map((n) => n.names.end), ["D"]);
+  same(R.insertNode(less, 3, { node: "exit", line: 1 }).filter((n) => n.node === "exit").map((n) => n.names.end), ["D", "C"]);
+  // Starting the module keeps every end's pins.
+  const config = M.myFirstBoardPreset();
+  config.logic = { mode: "mss", mss: { ends: [{ name: "C", pairPin: "GPIO4" }, { name: "Z", pairPin: "GPIO5" }] } };
+  R.use(config, row, () => {});
+  same(config.logic.mss.ends, [{ name: "C", pairPin: "GPIO4" }]);
+  same(R.describe(row, config.logic.mss.ends).ends.find((e) => e.name === "C"), { name: "C", tracks: 1, pairPin: "GPIO4" });
+  // A line end has no parts to wire.
+  same(R.parts([{ node: "exit", names: { end: "C" } }]), []);
+});
+
+test("flipping a line end starts a line where it stopped one; inserting one first hands nothing on", () => {
+  const stub = R.named([{ node: "complex" }, { node: "stop", line: 1 }]);
+  // Flipped, it would start a line above the diverging line with no board on it.
+  assert.equal(R.canTurn(stub, 1), false);
+  same(R.problems(R.turnNode(stub, 1).row).map((p) => p.text), [R.TEXT.emptyLine]);
+  // With a board on the line above, flipping it makes a stub siding facing the other way, joined to the siding.
+  const before = R.named([{ node: "complex" }, { node: "stop", line: 1 }, { node: "cascade", line: 2 }, { node: "complex", turned: true, line: 1 }]);
+  assert.ok(R.problems(before).length > 0);
+  assert.equal(R.canTurn(before, 1), true);
+  const turned = R.turnNode(before, 1);
+  same(turned.renames, []);
+  same(turned.row[1], { node: "stop", line: 1, turned: true });
+  same(R.problems(turned.row), []);
+  same(R.describe(turned.row).tracks.filter((t) => t.to === null).map((t) => t.from), [{ junction: "J2", leg: 3 }]);
+  const exit = R.turnNode(R.named([{ node: "complex" }, { node: "exit", line: 1 }]), 1).row[1];
+  same(exit.names, { end: "C" }, "an own end keeps its letter");
+  // Put first, a line start leaves the first board its own blocks.
+  const first = R.insertNode(R.named([{ node: "complex", turned: true }]), 0, { node: "stop", turned: true });
+  same(first[1].names.left, ["Block 1 current", "Siding 1 current"]);
+  assert.equal(R.problems(first).length, 0);
+  // Removing a line end: the line runs on to the edge again.
+  same(R.describe(R.removeNode(stub, 1)).ends.map((e) => [e.name, e.tracks]), [["A", 1], ["B", 2]]);
+});
+
+test("pack never changes the module: random rows with line ends", () => {
+  let seed = 23;
+  const rnd = (n) => { seed = (seed * 48271) % 2147483647; return seed % n; };
+  const canon = (d) => {
+    const ir = new Map(d.junctions.map((j) => [j.name, j.sensors[0]]));
+    const c = JSON.parse(JSON.stringify(d, (k, v) => (k === "node" ? undefined : k === "junction" ? ir.get(v) : k === "name" && ir.has(v) ? ir.get(v) : v)));
+    return JSON.stringify([c.ends, c.tracks.map((t) => JSON.stringify(t)).sort(), c.junctions.map((j) => JSON.stringify(j)).sort()]);
+  };
+  let moved = 0;
+  let withEnds = 0;
+  for (let t = 0; t < 2500; t += 1) {
+    let row = [];
+    for (let k = 0; k < 3 + rnd(7); k += 1) {
+      const at = rnd(row.length + 1);
+      const lanes = Math.max(1, R.walk(row.slice(0, at)).right.length);
+      const pick = rnd(8);
+      const node = pick === 0 ? { node: "complex", turned: true, line: rnd(Math.max(1, lanes - 1)) }
+        : pick === 1 ? { node: ["stop", "exit"][rnd(2)], line: rnd(lanes) }
+        : pick === 2 ? { node: ["stop", "exit"][rnd(2)], turned: true, line: rnd(lanes) }
+        : { node: ["crossover", "cascade", "complex"][rnd(3)], line: rnd(lanes) };
+      if (R.fits(row, at, node)) row = R.insertNode(row, at, node);
+    }
+    if (!row.length || R.problems(row).length) continue;
+    if (row.some((n) => R.isLineEnd(n))) withEnds += 1;
+    const packed = R.pack(row);
+    if (JSON.stringify(packed) !== JSON.stringify(row)) moved += 1;
+    assert.deepEqual(R.problems(packed).length, 0, JSON.stringify(row));
+    assert.equal(canon(R.describe(packed)), canon(R.describe(row)), JSON.stringify(row));
+  }
+  assert.ok(withEnds > 100, `only ${withEnds} rows had line ends`);
+  assert.ok(moved > 20, `only ${moved} rows were reordered`);
+});
+
 if (!process.exitCode) console.log("\nAll MSS row tests passed.");

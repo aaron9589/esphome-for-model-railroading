@@ -13,6 +13,14 @@
 //              diverging track. Flipped (`turned`), its points face the other
 //              way. Two, the second flipped, make a passing siding.
 //
+// Line ends (docs/mss-patterns-spec.md, Line ends) go in the row beside the
+// boards, though they are not MSS boards and have no parts:
+//
+//   stop       Line stops: the line stops here (a stub siding, a terminus).
+//   exit       Own end: the line leaves by an end of its own (C, D...).
+//
+// Flipped (`turned`), each starts a new line just above its line instead.
+//
 // Nodes join where the sides have the same number of tracks, and the blocks
 // either side of a joint are one block. The row is stored (`logic.mss.row`);
 // the MSS description (ends, tracks, junctions) is built from it, so the
@@ -35,7 +43,12 @@
       crossover: Object.freeze({ title: "Crossover", about: "One block right across the module, with one current detector and no signals." }),
       cascade: Object.freeze({ title: "Cascade", about: "A block each side of an IR sensor, and a signal facing each way at it." }),
       complex: Object.freeze({ title: "Complex cascade", about: "Where the track divides at a turnout: a block to the points, then the main line and the diverging track. A two-head signal faces the points from the single track, and one head faces back from each of the others." }),
+      // Line ends: not MSS boards, and nothing to wire.
+      stop: Object.freeze({ title: "Line stops", about: "The line stops here on the module, as a stub siding or a terminus does. Flipped, a line starts here." }),
+      exit: Object.freeze({ title: "Own end", about: "The line leaves the module by an end of its own, C, D and so on, as a branch does. Flipped, a line comes in by an end of its own." }),
     }),
+    // An own end's title on the module, with its letter.
+    ownEnd: (letter) => `Own end ${letter}`,
     // One-click starting points: a board on its own, or a sample of boards stitched together.
     presets: Object.freeze({
       crossover: Object.freeze({ title: "Crossover", about: "One block, no signals." }),
@@ -66,12 +79,17 @@
       mast: (name) => `Signal "${name}" is not on the Signal Masts page. Add it there with that name, or start the module again.`,
     }),
     noLine: (n, line) => `Board ${n} is on line ${line}, which is not there at that point of the module. Drag it onto a line, or put a Complex cascade before it to split one.`,
+    emptyLine: "A line has no MSS board on it between where it starts and where it stops, so it has no block and no current detector. Put a Crossover, Cascade or Complex cascade on it, or take the line end away.",
+    joinedToNothing: "A line starts on the module and stops on it without joining another line, so no train could reach it. Join it to another line with a Complex cascade flipped, or take a line end away.",
   });
 
   // Each node's sides: how many tracks on the left and on the right, and
   // which roads they are. A turned node's sides swap.
-  const SIDES = Object.freeze({ crossover: [1, 1], cascade: [1, 1], complex: [1, 2] });
-  const NODE_IDS = Object.freeze(Object.keys(SIDES));
+  const SIDES = Object.freeze({ crossover: [1, 1], cascade: [1, 1], complex: [1, 2], stop: [1, 0], exit: [1, 0] });
+  // The MSS boards, the only pieces with parts (and a picture of their own).
+  const NODE_IDS = Object.freeze(["crossover", "cascade", "complex"]);
+  const LINE_END_IDS = Object.freeze(["stop", "exit"]);
+  const known = (node) => !!SIDES[node?.node];
   const roads = (count) => (count === 2 ? ["main", "siding"] : ["main"]);
 
   function sidesOf(node) {
@@ -103,6 +121,9 @@
   // A board's line (`line`, from 0, the bottom line at that point).
   const lineOf = (node) => (Number.isInteger(node?.line) && node.line >= 0 ? node.line : 0);
   const isJoin = (node) => node?.node === "complex" && node.turned === true;
+  const isLineEnd = (node) => LINE_END_IDS.includes(node?.node);
+  // A line end flipped: a line starts there, just above its line.
+  const isStart = (node) => isLineEnd(node) && node.turned === true;
 
   /**
    * The module walked board by board, left to right, as lines: each line is
@@ -116,7 +137,9 @@
    *   top), missing (indexes of boards on a line that is not there) }.
    * `fresh`: no board has touched that lane yet (its first block is the
    * board's to name). `out`: the lanes the board hands on (a split's main
-   * and new lane; a join's one).
+   * and new lane; a join's one; none for a line end, which stops its line).
+   * A line end flipped takes no lane in: it starts one (`out`) just above
+   * the lane `beside` it.
    */
   function walk(row) {
     const nodes = list(row);
@@ -138,8 +161,19 @@
     const steps = [];
     const missing = [];
     nodes.forEach((node, index) => {
-      if (!SIDES[node?.node]) return;
+      if (!known(node)) return;
       const line = lineOf(node);
+      if (isStart(node)) {
+        if (line >= active.length) {
+          missing.push(index);
+          return;
+        }
+        const beside = active[line];
+        const lane = add("siding", false, beside);
+        active.splice(line + 1, 0, lane);
+        steps.push({ index, node, line, inputs: [], out: [lane], beside });
+        return;
+      }
       const top = isJoin(node) ? line + 1 : line;
       if (top >= active.length) {
         missing.push(index);
@@ -148,6 +182,11 @@
       const ins = isJoin(node) ? [active[line], active[line + 1]] : [active[line]];
       const inputs = ins.map((lane) => ({ lane, fresh: !touched.has(lane) }));
       for (const lane of ins) touched.add(lane);
+      if (isLineEnd(node)) {
+        active.splice(line, 1);
+        steps.push({ index, node, line, inputs, out: [] });
+        return;
+      }
       let out = [active[line]];
       if (node.node === "complex" && !isJoin(node)) {
         const branch = add("siding", false, active[line]);
@@ -177,7 +216,8 @@
     const col = nodes.map(() => 0);
     let count = 0;
     for (const step of w.steps) {
-      const lanes = [...new Set([...step.inputs.map((x) => x.lane), ...step.out])];
+      // A line started beside another takes a place on that one too.
+      const lanes = [...new Set([...(step.beside !== undefined ? [step.beside] : []), ...step.inputs.map((x) => x.lane), ...step.out])];
       const c = Math.max(0, ...lanes.map((lane) => next.get(lane) ?? 0));
       col[step.index] = c;
       for (const lane of lanes) next.set(lane, c + 1);
@@ -200,17 +240,22 @@
     const stepOf = new Map(w.steps.map((step) => [step.index, step]));
     // Side by side in a column: the bottom line's board first.
     const rank = new Map(w.order.map((lane, k) => [lane, k]));
-    const lowest = (i) => rank.get(stepOf.get(i).inputs[0].lane);
+    const laneOf = (step) => (step.beside !== undefined ? step.beside : step.inputs[0].lane);
+    const lowest = (i) => rank.get(laneOf(stepOf.get(i)));
     const order = nodes.map((_, i) => i).sort((a, b) => col[a] - col[b] || lowest(a) - lowest(b) || a - b);
     if (order.every((at, i) => at === i)) return nodes;
+    // The lines at each point stay in the order they are drawn, bottom to top.
     const active = [...w.left];
     return order.map((i) => {
       const node = JSON.parse(JSON.stringify(nodes[i]));
       const step = stepOf.get(i);
-      const line = active.indexOf(step.inputs[0].lane);
+      // A line started goes just above the last line below it.
+      const line = isStart(node) ? active.filter((lane) => rank.get(lane) < rank.get(step.out[0])).length - 1 : active.indexOf(step.inputs[0].lane);
       if (line > 0) node.line = line;
       else delete node.line;
-      if (isJoin(node)) active.splice(line + 1, 1);
+      if (isStart(node)) active.splice(line + 1, 0, step.out[0]);
+      else if (isLineEnd(node)) active.splice(line, 1);
+      else if (isJoin(node)) active.splice(line + 1, 1);
       else if (step.out.length > 1) active.splice(line + 1, 0, step.out[1]);
       return node;
     });
@@ -226,6 +271,7 @@
     const n = isObject(node?.names) ? node.names : {};
     const out = [];
     const add = (key, kind, name, role, extra = {}) => { if (typeof name === "string" && name) out.push({ key, kind, name, role, ...extra }); };
+    if (isLineEnd(node)) return out;
     if (node?.node === "crossover") {
       add("block", "sensor", n.block, "block");
       return out;
@@ -269,8 +315,26 @@
     const keep = (value, make) => (typeof value === "string" && value ? value : make());
     const blockFor = (road) => (road === "siding" ? next("siding", TEXT.sidingBlock) : next("block", TEXT.block));
     const roadOf = (lane) => w.lanes.get(lane)?.road || "main";
+    // Own ends keep their letters; a new one takes the first letter free from C.
+    const letters = new Set(nodes.filter((node) => node?.node === "exit").map((node) => node.names?.end).filter((x) => typeof x === "string" && x));
+    const nextLetter = () => {
+      let code = "C".charCodeAt(0);
+      while (letters.has(String.fromCharCode(code))) code += 1;
+      const letter = String.fromCharCode(code);
+      letters.add(letter);
+      return letter;
+    };
     for (const step of w.steps) {
       const node = nodes[step.index];
+      if (node.node === "stop") {
+        delete node.names;
+        continue;
+      }
+      if (node.node === "exit") {
+        const end = typeof node.names?.end === "string" && node.names.end ? node.names.end : nextLetter();
+        node.names = { end };
+        continue;
+      }
       const n = isObject(node.names) ? node.names : {};
       node.names = n;
       if (node.node === "crossover") {
@@ -322,15 +386,22 @@
     const out = [];
     const error = (node, text) => out.push({ level: "error", text, where: node === null ? {} : { node } });
     if (!nodes.length) error(null, TEXT.empty);
-    nodes.forEach((node, i) => { if (!SIDES[node?.node]) error(i, TEXT.unknown(i + 1, isObject(node) ? String(node.node ?? "") : "")); });
+    nodes.forEach((node, i) => { if (!known(node)) error(i, TEXT.unknown(i + 1, isObject(node) ? String(node.node ?? "") : "")); });
     if (out.length) return out;
     for (const i of walk(nodes).missing) error(i, TEXT.noLine(i + 1, lineOf(nodes[i]) + 1));
+    if (out.length) return out;
+    // Every track a block at least, and joined to something.
+    for (const track of rawDescription(nodes).tracks) {
+      const at = track.toNode ?? track.fromNode ?? null;
+      if (!track.blocks.length) error(at, TEXT.emptyLine);
+      else if (track.from === null && track.to === null) error(at, TEXT.joinedToNothing);
+    }
     return out;
   }
 
   /** Can `node` (with its `line`) go at index `at` of the row (inserted there)? */
   function fits(row, at, node) {
-    if (!SIDES[node?.node]) return false;
+    if (!known(node)) return false;
     const nodes = copy(row);
     nodes.splice(Math.max(0, Math.min(at, nodes.length)), 0, { node: node.node, ...(node.turned === true ? { turned: true } : {}), line: lineOf(node) });
     return problems(nodes).length === 0;
@@ -378,26 +449,55 @@
   function describe(row, pins = []) {
     const nodes = list(row);
     if (problems(nodes).length) return { ends: [], tracks: [], junctions: [] };
+    const raw = rawDescription(nodes);
     const pinsOf = new Map(list(pins).filter(isObject).map((e) => [e.name, e]));
-    const w = walk(nodes);
-    const endDef = (name, tracks) => {
+    const ends = raw.ends.map(({ name, tracks }) => {
       const p = pinsOf.get(name) || {};
       return { name, tracks, ...(p.pairPin ? { pairPin: p.pairPin } : {}), ...(p.ledPin ? { ledPin: p.ledPin } : {}) };
-    };
-    const ends = [endDef("A", w.left.length), endDef("B", w.right.length)];
+    });
+    const tracks = raw.tracks.map(({ from, to, blocks, boundaries }) => ({ from, to, blocks, boundaries }));
+    return { ends, tracks, junctions: raw.junctions };
+  }
+
+  // The description as the row walks it, before it is judged: tracks may
+  // have no blocks, or start and stop on the module, and each says which
+  // pieces start and stop it (`fromNode`, `toNode`). A track that starts on
+  // the module is read from its other side, so its From is a place.
+  function rawDescription(nodes) {
+    const w = walk(nodes);
+    const own = []; // own ends, by letter
     const tracks = [];
     const junctions = [];
     const open = new Map(); // lane -> the track being built along it
     w.left.forEach((lane, k) => open.set(lane, { from: { end: "A", track: k + 1 }, blocks: [], boundaries: [] }));
     const block = (sensor) => ({ sensors: sensor ? [sensor] : [], turnouts: [] });
-    const close = (lane, to) => {
+    const close = (lane, to, toNode) => {
       const t = open.get(lane);
-      tracks.push({ from: t.from, to, blocks: t.blocks, boundaries: t.boundaries });
       open.delete(lane);
+      if (t.from === null && to !== null) {
+        // Started on the module: read from the other side.
+        const swap = (b) => ({ sensors: b.sensors, towardsFrom: b.towardsTo, towardsTo: b.towardsFrom });
+        tracks.push({ from: to, to: null, blocks: [...t.blocks].reverse(), boundaries: [...t.boundaries].reverse().map(swap), fromNode: toNode, toNode: t.fromNode });
+        return;
+      }
+      tracks.push({ from: t.from, to, blocks: t.blocks, boundaries: t.boundaries, fromNode: t.fromNode, toNode });
+    };
+    const ownEnd = (node) => {
+      const name = node.names?.end;
+      if (!own.includes(name)) own.push(name);
+      return { end: name, track: 1 };
     };
     for (const step of w.steps) {
       const node = step.node;
       const n = node.names || {};
+      if (isStart(node)) {
+        open.set(step.out[0], { from: node.node === "exit" ? ownEnd(node) : null, blocks: [], boundaries: [], fromNode: step.index });
+        continue;
+      }
+      if (isLineEnd(node)) {
+        close(step.inputs[0].lane, node.node === "exit" ? ownEnd(node) : null, step.index);
+        continue;
+      }
       // A line's first block is the first board's on it to name.
       step.inputs.forEach((x, k) => {
         const t = open.get(x.lane);
@@ -419,13 +519,13 @@
       const name = TEXT.junction(junctions.length + 1);
       const at = (leg) => ({ junction: name, leg });
       if (isJoin(node)) {
-        close(step.inputs[0].lane, at(2));
-        close(step.inputs[1].lane, at(3));
-        open.set(step.out[0], { from: at(1), blocks: [block(list(n.right)[0])], boundaries: [] });
+        close(step.inputs[0].lane, at(2), step.index);
+        close(step.inputs[1].lane, at(3), step.index);
+        open.set(step.out[0], { from: at(1), blocks: [block(list(n.right)[0])], boundaries: [], fromNode: step.index });
       } else {
-        close(step.inputs[0].lane, at(1));
-        open.set(step.out[0], { from: at(2), blocks: [block(list(n.right)[0])], boundaries: [] });
-        open.set(step.out[1], { from: at(3), blocks: [block(list(n.right)[1])], boundaries: [] });
+        close(step.inputs[0].lane, at(1), step.index);
+        open.set(step.out[0], { from: at(2), blocks: [block(list(n.right)[0])], boundaries: [], fromNode: step.index });
+        open.set(step.out[1], { from: at(3), blocks: [block(list(n.right)[1])], boundaries: [], fromNode: step.index });
       }
       junctions.push({
         name,
@@ -440,7 +540,10 @@
       });
     }
     const count = w.right.length;
-    w.right.forEach((lane, k) => close(lane, { end: "B", track: count - k }));
+    w.right.forEach((lane, k) => close(lane, { end: "B", track: count - k }, null));
+    // End A, end B (when a line reaches the right edge), then the own ends by letter.
+    const ends = [{ name: "A", tracks: w.left.length }, ...(count ? [{ name: "B", tracks: count }] : []),
+      ...[...own].sort().map((name) => ({ name, tracks: 1 }))];
     return { ends, tracks, junctions };
   }
 
@@ -520,7 +623,8 @@
     const before = isObject(config.logic.mss) ? config.logic.mss : {};
     const mss = { row: nodes };
     for (const key of ["advanceApproach", "approachDiverging"]) if (before[key] !== undefined) mss[key] = before[key];
-    const pins = list(before.ends).filter((e) => isObject(e) && (e.pairPin || e.ledPin) && ["A", "B"].includes(e.name))
+    const endNames = new Set(["A", "B", ...nodes.filter((node) => node?.node === "exit").map((node) => node.names?.end)]);
+    const pins = list(before.ends).filter((e) => isObject(e) && (e.pairPin || e.ledPin) && endNames.has(e.name))
       .map((e) => ({ name: e.name, ...(e.pairPin ? { pairPin: e.pairPin } : {}), ...(e.ledPin ? { ledPin: e.ledPin } : {}) }));
     if (pins.length) mss.ends = pins;
     config.logic.mss = mss;
@@ -562,7 +666,7 @@
     if (isObject(node.names)) fresh.names = JSON.parse(JSON.stringify(node.names));
     const where = Math.max(0, Math.min(at, nodes.length));
     nodes.splice(where, 0, fresh);
-    if (where === 0 && nodes.length > 1 && fresh.node !== "crossover") {
+    if (where === 0 && nodes.length > 1 && fresh.node !== "crossover" && !isLineEnd(fresh)) {
       const old = nodes[1];
       const oldLeft = list(old.names?.left);
       const w = walk(nodes);
@@ -624,10 +728,14 @@
   /** Can node `from` move to index `to` (in the row without it), on line `line`? */
   const canMove = (row, from, to, line) => problems(moveNode(row, from, to, line)).length === 0;
 
-  /** Can node `i` be flipped: a Complex cascade, splitting where it joined or joining where it split, with the lines there? */
+  /**
+   * Can node `i` be flipped, with the lines there: a Complex cascade
+   * (splitting where it joined, or joining where it split), or a line end
+   * (starting a line where it stopped one, or stopping one where it started)?
+   */
   function canTurn(row, i) {
     const nodes = list(row);
-    if (nodes[i]?.node !== "complex") return false;
+    if (nodes[i]?.node !== "complex" && !isLineEnd(nodes[i])) return false;
     const turned = nodes.map((n, k) => (k === i ? { ...n, turned: n.turned !== true } : n));
     return problems(turned).length === 0;
   }
@@ -642,6 +750,12 @@
   function turnNode(row, i) {
     const nodes = copy(row);
     const node = nodes[i];
+    if (isLineEnd(node)) {
+      // Nothing to rename: an own end keeps its letter.
+      if (node.turned === true) delete node.turned;
+      else node.turned = true;
+      return { row: named(nodes), renames: [] };
+    }
     const n = isObject(node.names) ? node.names : {};
     node.names = n;
     const wasTurned = node.turned === true;
@@ -702,7 +816,7 @@
   }
 
   global.EsphomeMrMssRow = {
-    TEXT, NODE_IDS, BOARD_IDS, SAMPLE_IDS, PRESETS, sidesOf, endTrack, lineOf, isJoin, walk, columns, pack, linesAt, partsOf, named, preset, fits, problems, missing, describe, descriptionOf, parts, needs, use, rename,
+    TEXT, NODE_IDS, LINE_END_IDS, BOARD_IDS, SAMPLE_IDS, PRESETS, sidesOf, endTrack, lineOf, isJoin, isLineEnd, isStart, walk, columns, pack, linesAt, partsOf, named, preset, fits, problems, missing, describe, descriptionOf, parts, needs, use, rename,
     canAdd, addNode, canRemove, removeNode, canTurn, turnNode, insertNode, moveNode, canMove,
   };
 })(typeof globalThis !== "undefined" ? globalThis : window);
