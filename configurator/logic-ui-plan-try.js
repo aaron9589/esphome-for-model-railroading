@@ -7,6 +7,10 @@
 // signal along the routes its turnouts are set for, a block every few seconds. Taken track is shaded, a
 // set route is green, locked turnouts show a lock; a list says what
 // happened, and the panel why the picked signal shows what it does.
+// A block's own sensor and a break's sensor are told apart: clicking a block
+// is a train in it, clicking a violet break a train over its sensor, and a
+// block held only by a break's sensor is drawn dashed. A train run over a
+// break with a sensor shows its tail held there (trainSteps).
 // The session is logic-try.js; the picture is logic-ui-plan.js. Pure parts
 // (pathFrom, overlay) are checked by test/plan-try.test.js.
 (function (global) {
@@ -21,7 +25,7 @@
 
   const TEXT = Object.freeze({
     card: "Try it",
-    intro: "Click a block to put a train in or take it out, a turnout to throw it, a button to press it, a switch to flip it. Pick a signal to ask for its route. Nothing here touches the layout.",
+    intro: "Click a block to put a train in or take it out, a violet block break for a train over its sensor, a turnout to throw it, a button to press it, a switch to flip it. Pick a signal to ask for its route. Nothing here touches the layout.",
     gridLabel: "The drawing, live",
     auto: "Auto",
     manual: "Manual",
@@ -47,6 +51,25 @@
     happened: "What happened",
     nothingYet: "Nothing yet.",
     legend: Object.freeze({ train: "A train", taken: "Track taken by a route", route: "A route set, waiting for its train", locked: "Locked" }),
+    // Shown when a break has a sensor set up.
+    legendBreaks: Object.freeze({ held: "Held occupied only by a sensor at a break", sensor: "A break's sensor seeing a train" }),
+    // The sensors at breaks, and what each holds.
+    breaks: "Sensors at block breaks",
+    breaksHint: "A sensor at a break holds the blocks on both sides. Without one, a block reads clear as soon as its own sensor stops seeing the train, even with an unpowered car still in it. Click a violet break on the drawing, or Flip here.",
+    breakName: (blocks) => [].concat(blocks).join(" | "),
+    breakSees: (blocks) => `Sees a train: holds ${[].concat(blocks).join(" and ")} occupied`,
+    breakClear: "Sees nothing",
+    breakFlip: "Flip",
+    // What Run a train is doing, step by step.
+    train: Object.freeze({
+      in: (b) => `The train is in ${b}: its own sensor sees it.`,
+      unseen: (b) => `The train is in ${b}, but no sensor of its own sees it there.`,
+      over: (a, b) => `The front of the train is over the break between ${a} and ${b}: its sensor holds both blocks occupied.`,
+      outHeld: (a) => `The last powered car has left ${a}, so its own sensor sees nothing. The sensor at the break still sees the cars behind, so ${a} stays occupied.`,
+      outClear: (a) => `The last powered car has left ${a}, so its own sensor sees nothing. With no sensor at the break, ${a} reads clear now, even with an unpowered car still in it.`,
+      past: (a) => `The last car is past the break: ${a} is clear.`,
+      leaves: (b) => `The train has left ${b}.`,
+    }),
   });
 
   // Run a train: a block every few seconds, in real time.
@@ -78,6 +101,62 @@
     return path;
   }
 
+  // A block's own sensors, as the drawing names them.
+  const ownSensors = (config, block) => list(list(config?.logic?.plan?.blocks).find((b) => isObject(b) && b.name === block)?.sensors)
+    .filter((m) => typeof m === "string" || isObject(m));
+
+  /**
+   * What Run a train does along `path` (block names, in order): [{ act, note }]
+   * with `act` "in" or "out" (`block`: its own sensors see the train, or no
+   * longer do), "over" or "past" (`at`, `sensors`: the train reaches a break
+   * whose sensor is set up, or its last car has passed it), or "note" (a
+   * block no sensor of its own sees: nothing changes). Between two blocks with
+   * such a break the train's tail is held there: over, in, out, past; with
+   * none, in then out, and the block behind reads clear at once.
+   */
+  function trainSteps(config, path) {
+    const W = TEXT.train;
+    const breaks = list(U().breakSensors(config)).filter((b) => b.ready);
+    const between = (a, b) => breaks.find((x) => x.blocks.includes(a) && x.blocks.includes(b));
+    const seen = (block) => ownSensors(config, block).length > 0;
+    const steps = [];
+    list(path).forEach((block, i) => {
+      const prev = i > 0 ? path[i - 1] : null;
+      const brk = prev ? between(prev, block) : null;
+      if (brk) steps.push({ act: "over", at: brk.at, sensors: brk.sensors, note: W.over(prev, block) });
+      steps.push(seen(block) ? { act: "in", block, note: W.in(block) } : { act: "note", note: W.unseen(block) });
+      if (prev && seen(prev)) steps.push({ act: "out", block: prev, note: brk ? W.outHeld(prev) : W.outClear(prev) });
+      if (brk) steps.push({ act: "past", at: brk.at, sensors: brk.sensors, note: W.past(prev) });
+    });
+    const last = list(path)[list(path).length - 1];
+    if (last && seen(last)) steps.push({ act: "out", block: last, note: W.leaves(last) });
+    return steps;
+  }
+
+  // A sensor's input in the session: this board's by name, or another board's.
+  const sensorKey = (session, m) => (isObject(m) ? session.find("sensor", m.sensor, m.board) : session.find("sensor", m));
+  function sensorOn(session, m) {
+    const key = sensorKey(session, m);
+    const value = session.inputs().find((i) => i.key === key)?.value;
+    return value === "occupied" || value === "unknown";
+  }
+  function setSensors(session, sensors, on) {
+    for (const m of list(sensors)) session.setInput(sensorKey(session, m), on ? "occupied" : "clear");
+  }
+
+  /**
+   * The blocks held occupied only by a sensor at a break now: a set break's
+   * sensor sees a train, and none of the block's own sensors do.
+   */
+  function heldBlocks(config, session) {
+    const held = new Set();
+    for (const brk of list(U().breakSensors(config)).filter((b) => b.ready)) {
+      if (!brk.sensors.some((m) => sensorOn(session, m))) continue;
+      for (const block of brk.blocks) if (!ownSensors(config, block).some((m) => sensorOn(session, m))) held.add(block);
+    }
+    return held;
+  }
+
   /**
    * What each block is now, for the picture: { [block]: "train" | "route" |
    * "taken" | "" }. A route is set (green) while its rule holds a section of
@@ -97,7 +176,7 @@
 
   // ===== The page ============================================================
 
-  const state = { config: null, session: null, selected: null, from: "", running: false, paused: false };
+  const state = { config: null, session: null, selected: null, from: "", running: false, paused: false, note: "" };
 
   // The clock: time runs in real time while the drawing is on the page, a
   // scan each tenth of a second, and the page is drawn again only when what
@@ -170,7 +249,7 @@
   function sessionOf(config) {
     const table = JSON.stringify(global.EsphomeMrLogicYaml.logicTable(config));
     if (state.config !== config || state.table !== table || !state.session) {
-      Object.assign(state, { config, table, session: T().createSession(config), selected: null, running: false, paused: false });
+      Object.assign(state, { config, table, session: T().createSession(config), selected: null, running: false, paused: false, note: "" });
       state.session?.advance(1000);
     }
     return state.session;
@@ -221,7 +300,7 @@
     });
     pause.id = "logic-try-pause";
     bar.append(flip, pause,
-      button(TEXT.again, () => { session.reset(); session.advance(1000); state.selected = null; state.paused = false; redraw(); }));
+      button(TEXT.again, () => { session.reset(); session.advance(1000); state.selected = null; state.paused = false; state.note = ""; redraw(); }));
     const said = ui.paragraph(`${TEXT.autoIs(autoOn)} `, "hint");
     const time = el("span", "", TEXT.time(view.time / 1000));
     time.id = "logic-try-time";
@@ -239,18 +318,19 @@
       const positions = Object.fromEntries(view.turnouts.map((t) => [t.name, t.position]));
       const path = pathFrom(config, state.from, positions);
       if (path.length < 2) return ctx.flash("err", TEXT.noPath);
-      // One block at a time, the picture drawn again after each.
-      const moves = [];
-      path.forEach((block, i) => {
-        moves.push(() => session.setBlock(block, true));
-        if (i > 0) moves.push(() => session.setBlock(path[i - 1], false));
+      // One step at a time, the picture drawn again after each: a block's own
+      // sensors, and a break's sensor as the train passes over it.
+      const moves = trainSteps(config, path).map((step) => () => {
+        state.note = step.note;
+        if (step.act === "in" || step.act === "out") setSensors(session, ownSensors(config, step.block), step.act === "in");
+        else if (step.act === "over" || step.act === "past") setSensors(session, step.sensors, step.act === "over");
       });
-      moves.push(() => session.setBlock(path[path.length - 1], false));
       state.running = true;
       const next = () => {
         const move = moves.shift();
         if (!move) {
           state.running = false;
+          state.note = "";
           return redraw();
         }
         // Paused: the train waits too.
@@ -265,6 +345,11 @@
     go.disabled = state.running;
     run.append(from, go);
     card.append(run);
+    if (state.note) {
+      const note = ui.paragraph(state.note, "hint plan-train-note");
+      note.id = "logic-try-note";
+      card.append(note);
+    }
 
     // The picture, live.
     const shape = U().layout(config);
@@ -273,12 +358,18 @@
     drawing.setAttribute("aria-label", TEXT.gridLabel);
     const px = (v) => Math.round(v * U().CELL * 10) / 10;
     const looks = overlay(session.board, view);
+    const held = heldBlocks(config, session);
     for (const piece of shape.pieces) {
       if (!piece.block) continue;
       const train = session.blockOccupied(piece.block);
-      const look = train ? "train" : looks[piece.block] || "";
+      const look = train ? (held.has(piece.block) ? "held" : "train") : looks[piece.block] || "";
       if (!look) continue;
       drawing.append(svg("line", { class: `plan-live is-${look}`, x1: px(piece.a[0]), y1: px(piece.a[1]), x2: px(piece.b[0]), y2: px(piece.b[1]) }));
+    }
+    // A break's sensor seeing a train.
+    const breaks = list(U().breakSensors(config)).filter((b) => b.ready);
+    for (const brk of breaks) {
+      if (brk.sensors.some((m) => sensorOn(session, m))) drawing.append(svg("circle", { class: "plan-live-break", cx: px(brk.at[0]), cy: px(brk.at[1]), r: 8 }));
     }
     const masts = new Map(view.masts.map((m) => [m.name, m]));
     for (const s of shape.signals) {
@@ -314,7 +405,15 @@
         if (piece?.kind === "button" || piece?.kind === "switch") press(session, piece.kind, piece.name);
       } else if (found.kind === "piece") {
         const block = E().blockAt(config, found.a, found.b)?.name;
-        if (block) session.setBlock(block, !session.blockOccupied(block));
+        // Its own sensors: a break's sensor may hold it too.
+        const mine = block ? ownSensors(config, block) : [];
+        if (mine.length) setSensors(session, mine, !mine.some((m) => sensorOn(session, m)));
+        else if (block) session.setBlock(block, !session.blockOccupied(block));
+      } else if (found.kind === "point" && !shape.signals.some((s) => Math.hypot(s.head[0] - x, s.head[1] - y) <= 0.3)
+        && breaks.some((b) => b.at[0] === found.at[0] && b.at[1] === found.at[1])) {
+        // A train over a break's sensor (not its signal's head).
+        const brk = breaks.find((b) => b.at[0] === found.at[0] && b.at[1] === found.at[1]);
+        setSensors(session, brk.sensors, !brk.sensors.some((m) => sensorOn(session, m)));
       } else if (found.kind === "point") {
         const turnout = list(config.logic.plan.points).find((p) => isObject(p) && p.turnout && p.at[0] === found.at[0] && p.at[1] === found.at[1])?.turnout;
         if (turnout) {
@@ -333,7 +432,7 @@
     wrap.append(drawing);
     left.append(wrap);
     const legend = el("p", "hint plan-legend");
-    for (const [k, words] of Object.entries(TEXT.legend)) {
+    for (const [k, words] of Object.entries({ ...TEXT.legend, ...(breaks.length ? TEXT.legendBreaks : {}) })) {
       const chip = el("span", `plan-chip is-${k}`);
       legend.append(chip, ` ${words} `);
     }
@@ -356,6 +455,20 @@
         for (const line of why.slice(0, 6)) panel.append(el("p", "hint", typeof line === "string" ? line : line?.text || ""));
       }
     }
+    // The sensors at breaks, and what each holds now.
+    if (breaks.length) {
+      panel.append(el("h5", "", TEXT.breaks), el("p", "hint", TEXT.breaksHint));
+      const rows = el("ul", "plan-breaks");
+      breaks.forEach((brk, i) => {
+        const on = brk.sensors.some((m) => sensorOn(session, m));
+        const row = el("li", "");
+        const act = button(TEXT.breakFlip, () => { setSensors(session, brk.sensors, !on); redraw(`#logic-try-break-${i}`); }, "link-button");
+        act.id = `logic-try-break-${i}`;
+        row.append(el("strong", "", TEXT.breakName(brk.blocks)), " ", el("span", `plan-break-value${on ? " is-on" : ""}`, on ? TEXT.breakSees(brk.blocks) : TEXT.breakClear), " ", act);
+        rows.append(row);
+      });
+      panel.append(rows);
+    }
     panel.append(el("h5", "", TEXT.happened));
     const entries = view.log.slice(-12).reverse();
     if (!entries.length) panel.append(el("p", "hint", TEXT.nothingYet));
@@ -369,7 +482,7 @@
     startClock(() => redraw());
   }
 
-  global.EsphomeMrLogicUiPlanTry = { TEXT, PART, pathFrom, overlay };
+  global.EsphomeMrLogicUiPlanTry = { TEXT, PART, pathFrom, overlay, trainSteps, heldBlocks };
 
   if (global.EsphomeMrLogicUi) {
     global.EsphomeMrLogicUi.registerPart({

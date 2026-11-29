@@ -112,9 +112,39 @@ await wait(60000);
 assert.equal(await count("train"), 0, "the train has run through");
 assert.match(await page.locator("#logic-try-run").innerText(), /^Run a train$/);
 
+// An optical sensor at the break between East points and Single: the break
+// is violet; a train over it holds both blocks (dashed); a train run over
+// it keeps East points occupied until its tail has passed.
+await page.evaluate(() => {
+  addItems({ sensors: ["East optical"] });
+  state.logic.plan.breaks.find((b) => b.at[0] === 14 && b.at[1] === 1).sensors = ["East optical"];
+  persist();
+  render();
+});
+await page.click("#logic-step-try");
+assert.equal(await page.locator("#logic-try-grid .plan-break.is-sensed").count(), 1, "the break with a sensor is violet");
+await page.click("button:text('Start again')");
+await click(14, 1);
+assert.equal(await page.locator("#logic-try-grid .plan-live-break").count(), 1, "its sensor sees a train");
+assert.ok((await count("held")) >= 2, "both blocks held by the break's sensor");
+assert.match(await page.locator(".plan-panel").innerText(), /Sees a train: holds East points and Single occupied/);
+await click(14, 1);
+assert.equal(await count("held"), 0, "clear again");
+await page.selectOption("#logic-try-from", "West Home");
+await page.click("#logic-try-run");
+await wait(27500);
+assert.match(await page.locator("#logic-try-note").innerText(), /left East points.*stays occupied/s);
+assert.ok((await count("held")) >= 1, "East points held by the break as the tail passes");
+await shot("try-3-break-held");
+await wait(3000);
+assert.match(await page.locator("#logic-try-note").innerText(), /past the break: East points is clear/);
+assert.equal(await count("held"), 0);
+await wait(60000);
+assert.equal(await count("train"), 0, "the train has run through");
+
 await browser.close();
 if (errors.length) {
   console.error(`The page logged errors:\n${errors.join("\n")}`);
   process.exit(1);
 }
-console.log("Try it works on the drawing: a meet on the passing siding.");
+console.log("Try it works on the drawing: a meet on the passing siding, and a sensor at a break.");

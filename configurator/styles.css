@@ -2054,6 +2054,13 @@ button.clear-page {
   stroke-width: 3;
 }
 
+/* A break whose sensor is set up. */
+.plan-break.is-sensed {
+  stroke: #7c3aed;
+  stroke-width: 4;
+  stroke-linecap: round;
+}
+
 .plan-join,
 .plan-end {
   fill: #111827;
@@ -2449,6 +2456,21 @@ button.clear-page {
   stroke: #94a3b8;
 }
 
+/* Occupied only because a break's sensor holds it. */
+.plan-live.is-held {
+  stroke: #dc2626;
+  stroke-dasharray: 6 8;
+  stroke-linecap: butt;
+  opacity: 0.8;
+}
+
+.plan-live-break {
+  fill: #7c3aed;
+  stroke: var(--surface);
+  stroke-width: 2;
+  pointer-events: none;
+}
+
 .plan-live-lamp {
   stroke: var(--ink);
   stroke-width: 1.5;
@@ -2505,6 +2527,34 @@ button.clear-page {
 .plan-chip.is-taken { background: #94a3b8; }
 .plan-chip.is-route { background: #16a34a; }
 .plan-chip.is-locked { background: var(--ink); width: 8px; height: 8px; }
+.plan-chip.is-held { background: repeating-linear-gradient(90deg, #dc2626 0 5px, transparent 5px 8px); }
+.plan-chip.is-sensor { background: #7c3aed; width: 8px; height: 8px; border-radius: 50%; }
+
+.plan-train-note {
+  margin: 0.25rem 0 0.5rem;
+  font-weight: 600;
+}
+
+/* Sensors at block breaks, in Try it's panel. */
+.plan-breaks {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+}
+
+.plan-breaks li {
+  padding: 4px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.plan-break-value {
+  color: var(--muted);
+}
+
+.plan-break-value.is-on {
+  color: #6d28d9;
+  font-weight: 600;
+}
 
 .plan-log {
   margin: 0;

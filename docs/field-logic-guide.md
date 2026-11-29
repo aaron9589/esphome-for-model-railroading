@@ -128,7 +128,7 @@ A block with no sensor is drawn dashed: nothing sees a train there.
 
 The three yellow warnings say that no signal checks each block yet. That is right for now. They go in the next step.
 
-**Optical sensors at a break.** A current detector misses unpowered cars, so the tail of a train can leave a block reading clear. An optical sensor at the block break covers that. Click the break, and tick the sensor under **Sensors at this break**. A sensor at a break holds the blocks on both sides occupied.
+**Optical sensors at a break.** A current detector misses unpowered cars, so the tail of a train can leave a block reading clear. An optical sensor at the block break covers that. Click the break, and tick the sensor under **Sensors at this break**. A sensor at a break holds the blocks on both sides occupied. Once each sensor at a break is on the Sensors page with a pin, the break is drawn in violet.
 
 **Wiring.** Wire each sensor's output to its pin, and its GND to GND (see [detector wiring](README.md)). An optical sensor module needs a digital output (often labelled `DO` or `OUT`) that goes low when it sees something, and a pull-up of its own. Most modules with a `DO` pin have one.
 
@@ -245,7 +245,8 @@ Success looks like:
 
 **Try it** lets you work the track on the page before you flash anything. Nothing here touches the layout or the board.
 
-- Click a **block** to put a train in it, and again to take it out.
+- Click a **block** to put a train in it, and again to take it out. This is the block's own sensor.
+- Click a **violet block break** for a train over its sensor, and again when the train has passed. Both blocks beside it read occupied, and a block held only by that sensor is drawn as a dashed red line. **Sensors at block breaks** in the panel lists each one, with **Flip**.
 - Click a **turnout** to throw it (unless it is locked), a **button** to press it, a **switch** to flip it.
 - Click a **signal** to see what it shows and why. **Ask for a route** and **Cancel its route** do what its button, or CATS, would. In Manual, a route that can't be set when you ask is not kept: **What happened** says the request was dropped.
 - Time runs as it does on the board, in real time: the clock beside the Auto line counts the seconds. **Pause** stops it, and **Carry on** starts it again. **Start again** clears everything.
@@ -269,7 +270,7 @@ Within a moment the board has asked for Left Bridge's route and set it: the whol
 
 **Why** under a signal says what it shows in each case, one sentence for each part that sets it: the drawing's own (named after the signal, and *<signal> moves* for its routes) and each of your rules (*Left Bridge rule 1*). **What happened** lists what the board did, newest first.
 
-**Run a train.** Pick a signal under **Run a train from** and click **Run a train**. A train runs from the block behind it along the route its turnouts are set for, a block every 3 seconds. It does not stop at a red signal: watch what the signals do as it goes.
+**Run a train.** Pick a signal under **Run a train from** and click **Run a train**. A train runs from the block behind it along the route its turnouts are set for, a block every 3 seconds. It does not stop at a red signal: watch what the signals do as it goes. A line under the button says what each sensor sees. Between two blocks with no sensor at the break, the block behind reads clear as soon as its own sensor stops seeing the train, even with an unpowered car still in it. At a violet break, the block behind stays occupied until the last car has passed the break's sensor.
 
 ---
 
