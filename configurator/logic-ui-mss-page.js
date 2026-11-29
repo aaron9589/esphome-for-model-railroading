@@ -1095,6 +1095,7 @@
     toggle.setAttribute("aria-expanded", String(state.settings));
     line.append(mode, el("span", "hint", TEXT.line.share), toggle);
     root.append(line);
+    if (state.settings) global.EsphomeMrLogicUi?.renderFolded(root, config, ctx);
 
     const current = currentStep(config);
     state.step = current;

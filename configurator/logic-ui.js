@@ -12,6 +12,10 @@
   });
 
   const TEXT = Object.freeze({
+    guide: Object.freeze({
+      field: "Where to start: the Field Logic guide",
+      mss: "Where to start: the MSS Logic guide",
+    }),
     modeCard: "Logic",
     modeLabel: "Logic",
     modeHint: "You can change this at any time. Switching keeps what you have set up here.",
@@ -87,6 +91,21 @@
       `${masts} signal${masts === 1 ? "" : "s"}`,
     ].join(", "),
   });
+
+  // The guides, on GitHub. They are on feature/logic until the release (F6),
+  // which sets GUIDE_REF to main.
+  const GUIDE_REF = "feature/logic";
+  const GUIDE_FILES = Object.freeze({ field: "field-logic-guide.md", mss: "mss-logic-guide.md" });
+
+  // The guide the Logic page's header links to: MSS Logic's in MSS Logic, else
+  // Field Logic's, which comes first (the MSS guide leans on it).
+  function guideFor(config) {
+    const key = global.EsphomeMr.logicMode(config) === "mss" ? "mss" : "field";
+    return {
+      label: TEXT.guide[key],
+      href: `https://github.com/aaron9589/esphome-for-model-railroading/blob/${GUIDE_REF}/docs/${GUIDE_FILES[key]}`,
+    };
+  }
 
   function modeChoices() {
     return ["none", "field", ...(FEATURES.mss ? ["mss"] : [])];
@@ -578,18 +597,26 @@
   // (Blocks and the parts after it) are no longer shown there (TP 6; their
   // code goes in TP 9).
   // MSS Logic folds them behind its own line too (logic-ui-mss-page.js, MP 2).
-  const folded = (config) => {
-    const mode = global.EsphomeMr.logicMode(config);
-    if (mode === "field") return !!global.EsphomeMrLogicUiField?.settingsOpen(config);
-    if (mode === "mss") return !!global.EsphomeMrLogicUiMss?.settingsOpen(config);
-    return true;
-  };
+  // In Field Logic and MSS Logic these cards fold behind the page's one line,
+  // which draws them under itself (renderFolded) while its settings are open.
+  const folded = (config) => global.EsphomeMr.logicMode(config) === "none";
   registerPart({ id: "logic-steps", order: 0, modes: ["none"], render: (root, config, ctx) => renderChecklist(root, config, ctx, {
     blocks: global.EsphomeMr.logicMode(config) === "field",
   }) });
-  registerPart({ id: "logic-mode", order: 10, modes: ["none", "field", "mss"], show: folded, render: renderMode });
-  registerPart({ id: "logic-settings", order: 20, modes: ["none", "field", "mss"], show: folded, render: renderSettings });
-  registerPart({ id: "logic-linked", order: 30, show: folded, render: renderLinkedBoards });
+  registerPart({ id: "logic-mode", order: 10, modes: ["none", "field", "mss"], show: folded, folds: true, render: renderMode });
+  registerPart({ id: "logic-settings", order: 20, modes: ["none", "field", "mss"], show: folded, folds: true, render: renderSettings });
+  registerPart({ id: "logic-linked", order: 30, show: folded, folds: true, render: renderLinkedBoards });
+
+  /** The mode, Share and Linked boards cards for this mode, nested under the page's line. */
+  function renderFolded(root, config, ctx) {
+    const mode = global.EsphomeMr.logicMode(config);
+    const box = document.createElement("div");
+    box.className = "logic-folded";
+    for (const part of parts) {
+      if (part.folds && part.modes.includes(mode)) part.render(box, config, ctx, UI);
+    }
+    root.append(box);
+  }
 
   /**
    * Draw the Logic page into `root`. `ctx` carries the configurator's state and
@@ -600,6 +627,11 @@
     const config = ctx.config;
     const mode = global.EsphomeMr.logicMode(config);
     root.replaceChildren();
+    const guide = root.ownerDocument?.getElementById("logic-guide");
+    if (guide) {
+      const { label, href } = guideFor(config);
+      Object.assign(guide, { textContent: label, href, hidden: false });
+    }
     for (const part of parts) {
       if (part.modes.includes(mode) && (!part.show || part.show(config))) part.render(root, config, ctx, UI);
     }
@@ -612,7 +644,7 @@
   }
 
   global.EsphomeMrLogicUi = {
-    FEATURES, TEXT, modeChoices, checklistSteps, renderLogicPage, logicNavHint,
+    FEATURES, TEXT, GUIDE_REF, GUIDE_FILES, guideFor, modeChoices, checklistSteps, renderLogicPage, renderFolded, logicNavHint,
     registerPart, hasPart, allText, UI, itemChoices, newRule, newGroup,
   };
 })(typeof globalThis !== "undefined" ? globalThis : window);

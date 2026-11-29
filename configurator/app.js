@@ -248,6 +248,8 @@ function renderClearPanels() {
       clearing = "";
       persist();
       render();
+      // render() does not draw these panels, so close this one here.
+      renderClearPanels();
       flash("ok", `Cleared the ${clear.page} page.`);
     });
     const no = document.createElement("button");

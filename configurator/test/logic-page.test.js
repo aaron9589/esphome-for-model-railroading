@@ -64,6 +64,23 @@ test("the Logic section in index.html uses plain words too", () => {
   assert.equal(SPEC_ONLY.exec(nav), null);
 });
 
+test("the Logic page's header links to the guide for the mode, and the guides are there", () => {
+  const { guideFor, GUIDE_FILES, GUIDE_REF } = context.EsphomeMrLogicUi;
+  const html = fs.readFileSync(path.join(configuratorDir, "index.html"), "utf8");
+  assert.match(html, /<a id="logic-guide"[^>]*>/);
+  for (const file of Object.values(GUIDE_FILES)) {
+    assert.ok(fs.existsSync(path.join(configuratorDir, "..", "docs", file)), file);
+  }
+  const config = board();
+  const base = `https://github.com/aaron9589/esphome-for-model-railroading/blob/${GUIDE_REF}/docs/`;
+  // No logic yet: start with Field Logic's guide, which the MSS guide builds on.
+  assert.deepEqual({ ...guideFor(config) }, { label: TEXT.guide.field, href: `${base}field-logic-guide.md` });
+  config.logic = { mode: "field" };
+  assert.equal(guideFor(config).href, `${base}field-logic-guide.md`);
+  config.logic = { mode: "mss" };
+  assert.deepEqual({ ...guideFor(config) }, { label: TEXT.guide.mss, href: `${base}mss-logic-guide.md` });
+});
+
 test("the lint would catch a spec-only term", () => {
   for (const bad of ["Add a layer", "Release the resource", "Each scan", "Meaning (tag)", "Rule table"]) {
     assert.ok(SPEC_ONLY.test(bad), bad);
