@@ -2281,7 +2281,12 @@ function emitPointTextSensors(lines, points, config) {
     const flags = lockFlags(config, point, true);
     // A command from JMRI or CATS is stopped by the panel lock too; the
     // turnout's own buttons are not (TP 7, only its own buttons move it).
-    const panel = logicHooks(config).panelTurnoutNames?.(config)?.has(point.name) ? [`id(${point.id}_panel_locked)`] : [];
+    // A crossover's command moves its other half as well, so that half's
+    // panel lock stops it too (F1 review): the pair moves together or not.
+    const panelNames = logicHooks(config).panelTurnoutNames?.(config);
+    const pair = logicHooks(config).pairedTurnout?.(config, point.name);
+    const other = pair && points.find((p) => p.name === pair.name && p.name !== point.name);
+    const panel = [point, other].filter((p) => p && panelNames?.has(p.name)).map((p) => `id(${p.id}_panel_locked)`);
     emitThrowCommand(lines, point, true, [...flags, ...panel]);
     emitThrowCommand(lines, point, false, [...flags, ...panel]);
     if (point.lockEnabled === true) emitLockSensor(lines, point, config, flags);

@@ -755,6 +755,8 @@
   // covers: it gets random runs only.
   const MAX_EXPLORE_INPUTS = 20;
   const ANALYSED_STATES = 5000;
+  // The most inputs a request may read for routeProblems to try every value.
+  const MAX_FROZEN = 12;
 
   function analysable(board) {
     const logic = board.logic || {};
@@ -766,7 +768,9 @@
     return list(logic.layers).every((layer) => list(layer.rules).every((rule) => reservesOf(rule).length === 0 || rule?.trigger?.when !== undefined));
   }
 
-  function routeProblems(board, auto = "on", endBlocks = []) {
+  // `skipped` collects the rules with too many inputs to try every value of:
+  // they are not checked, so a part with one is not complete (F1 review).
+  function routeProblems(board, auto = "on", endBlocks = [], skipped = []) {
     const logic = board.logic || {};
     const blocks = new Map(list(logic.blocks).map((b) => [b.name, list(b.sensors)]));
     const resources = new Map(list(logic.resources).map((res) => [res.name, res]));
@@ -876,7 +880,7 @@
     const found = [];
     for (const r of rules) {
       const frozen = [...varsOf(conditionsFor([r.rule.trigger, r.rule.cancel], auto).map(({ if: _i, for: _f, notFrom: _n, ...c }) => c))];
-      if (frozen.length > 12) continue;
+      if (frozen.length > MAX_FROZEN) { skipped.push(r.ref); continue; }
       const mine = [...r.rule.checks || [], ...clearOf(r.takes)];
       let why = null;
       for (const asked of asksOf(r.rule)) {
@@ -984,9 +988,11 @@
       tried += seen.tried;
       if (!seen.complete && byRules) {
         // In each position of the switch the rules read (TP 5b).
+        const skipped = [];
         for (const mode of readsAuto(part.board.logic) ? ["on", "off"] : ["on"]) {
-          for (const f of routeProblems(part.board, mode, endBlocks)) if (!seen.found.some((g) => g.rule === f.rule)) seen.found.push(f);
+          for (const f of routeProblems(part.board, mode, endBlocks, skipped)) if (!seen.found.some((g) => g.rule === f.rule)) seen.found.push(f);
         }
+        if (skipped.length) complete = false;
         analysed.push(part);
       } else if (!seen.complete) complete = false;
       seen.active.forEach((ref) => activeSeen.add(part.refOf(ref)));

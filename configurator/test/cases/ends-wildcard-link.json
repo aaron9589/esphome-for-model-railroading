@@ -1,0 +1,27 @@
+{
+  "name": "a link or announcement with an MQTT wildcard is empty or ignored",
+  "covers": ["a link or pairing announcement with an MQTT wildcard (`+`, `#`) is empty or ignored"],
+  "about": "Exit shows Approach while X is clear and end A hears its track clear, else Stop. The link +/A is empty, so what comes through it is not heard. Then east/A is heard and Exit clears. Pair is pressed on A at scan 10 (1 s) and the announcement +/B/1 is heard at scan 11: it is ignored, so A pairs alone when its 30 s run out at scan 310 (31 s), and its link stays east/A. Had it been heard, the group would have closed at scan 311 with A paired to +/B. Last, east/# is empty too.",
+  "board": {
+    "sensors": ["X"],
+    "masts": {"Exit": {"aspects": {"R292": "stop", "R285": "approach"}}},
+    "logic": {
+      "ends": [{"name": "A", "tracks": [{"sensors": ["X"]}]}],
+      "layers": [{"name": "Exit", "rules": [{"trigger": {"while": {"block": "X", "is": "clear"}}, "checks": [{"end": "A", "track": 1, "hears": "block", "is": "clear"}], "then": {"mast": "Exit", "aspect": "R285"}}]}]
+    }
+  },
+  "start": {"board": "mid"},
+  "steps": [
+    {"at": 0, "expect": {"masts": {"Exit": "R292"}, "ends": {"A": "empty"}, "links": {"A": ""}, "publishes": [{"end": "A", "link": ""}, {"end": "A", "track": 1, "block": "INACTIVE"}, {"end": "A", "track": 1, "mast": "stop"}]}},
+    {"at": 2, "do": [{"end": "A", "link": "+/A"}], "expect": {"masts": {"Exit": "R292"}, "ends": {"A": "empty"}, "links": {"A": "+/A"}, "publishes": [{"end": "A", "link": "+/A"}]}},
+    {"at": 4, "do": [{"end": "A", "online": true}, {"end": "A", "theirLink": "mid/A"}, {"end": "A", "track": 1, "block": "clear"}], "expect": {"masts": {"Exit": "R292"}, "ends": {"A": "empty"}, "writes": []}},
+    {"at": 6, "do": [{"end": "A", "link": "east/A"}], "expect": {"masts": {"Exit": "R292"}, "ends": {"A": "unheard"}, "links": {"A": "east/A"}, "publishes": [{"end": "A", "link": "east/A"}]}},
+    {"at": 8, "do": [{"end": "A", "online": true}, {"end": "A", "theirLink": "mid/A"}, {"end": "A", "track": 1, "block": "clear"}], "expect": {"masts": {"Exit": "R285"}, "ends": {"A": "heard"}, "writes": [{"mast": "Exit", "aspect": "R285"}]}},
+    {"at": 10, "do": [{"end": "A", "pair": "pressed"}], "expect": {"masts": {"Exit": "R285"}, "ends": {"A": "pairing"}, "events": [], "publishes": [{"pairing": "mid/A/1"}]}},
+    {"at": 11, "do": [{"pairing": "+/B/1"}], "expect": {"ends": {"A": "pairing"}, "events": [], "publishes": []}},
+    {"at": 309, "expect": {"masts": {"Exit": "R285"}, "ends": {"A": "pairing"}, "events": []}},
+    {"at": 310, "expect": {"masts": {"Exit": "R285"}, "ends": {"A": "heard"}, "links": {"A": "east/A"}, "events": [{"pairing": "A", "result": "alone"}], "publishes": []}},
+    {"at": 311, "expect": {"ends": {"A": "heard"}, "links": {"A": "east/A"}, "events": []}},
+    {"at": 320, "do": [{"end": "A", "link": "east/#"}], "expect": {"masts": {"Exit": "R292"}, "ends": {"A": "empty"}, "links": {"A": "east/#"}, "publishes": [{"end": "A", "link": "east/#"}], "writes": [{"mast": "Exit", "aspect": "R292"}]}}
+  ]
+}

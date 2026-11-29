@@ -170,6 +170,27 @@ test("the passing siding, the scissors and a station are checked completely, wit
   assert.equal(big.turnouts.length, 8);
 });
 
+test("a route whose request reads too many inputs to check from its rules leaves the check incomplete (F1 review)", () => {
+  const config = planBoard(ctx, station());
+  const items = ctx.EsphomeMrLogicYaml.logicItems(config);
+  const options = { ...C.BUDGETS.full, maxStates: 300, maxMs: 3000, ignore: items.layers.filter((l) => String(l.starter || "").startsWith("plan-")).map((l) => l.name), endBlocks: items.endBlocks };
+  const table = () => plain(ctx.EsphomeMrLogicYaml.logicTable(config));
+  // The station's routes are checked from their rules, and that is complete.
+  assert.equal(C.checkBoard(table(), options).complete, true);
+  // The same, with West Home's requests reading 13 sensors more (each
+  // clear or occupied, so nothing else changes): too many to try every value.
+  const board = table();
+  const layer = board.logic.layers.find((l) => l.name === "West Home moves");
+  const either = board.sensors.slice(0, 13).map((sensor) => ({ any: [{ sensor, is: "clear" }, { sensor, is: "occupied" }] }));
+  for (const rule of layer.rules) for (const way of rule.trigger.when.any) way.if = { all: [way.if, ...either] };
+  const skipped = [];
+  C.routeProblems(board, "on", items.endBlocks, skipped);
+  assert.deepEqual(plain(skipped), layer.rules.map((_, i) => `West Home moves/${i + 1}`));
+  const result = C.checkBoard(board, options);
+  assert.equal(result.complete, false);
+  assert.ok(result.problems.some((p) => p.kind === "partial"));
+});
+
 test("two trains meeting head-on at an end of the drawing are not counted; inside it they are", () => {
   // The passing siding: Main West's route out to West line, and a train
   // come in from beyond the end, waiting at West Home. The layout beyond

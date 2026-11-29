@@ -591,6 +591,7 @@ int16_t Engine::find_end(const std::string &name) const {
 Engine::Link Engine::link_kind(uint16_t e) const {
   const std::string &link = ends_[e].link;
   if (link == "end") return LINK_END;
+  if (link.find_first_of("+#") != std::string::npos) return LINK_EMPTY;  // an MQTT wildcard would hear other boards
   size_t at = link.rfind('/');
   if (at == std::string::npos || at == 0 || at == link.size() - 1 || link == who(e)) return LINK_EMPTY;
   return LINK_BOARD;
@@ -688,6 +689,7 @@ void Engine::join_pairing(const std::string &w, int32_t tracks, int64_t t) {
 
 // An announcement, <board>/<end>/<tracks>. This board's own is ignored.
 void Engine::heard_pairing(const std::string &s, int64_t t) {
+  if (s.find_first_of("+#") != std::string::npos) return;
   size_t a = s.rfind('/');
   if (a == std::string::npos || a == 0) return;
   size_t b = s.rfind('/', a - 1);

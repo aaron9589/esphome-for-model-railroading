@@ -21,6 +21,9 @@ static constexpr uint32_t SCAN_MS = ::logic_core::Engine::SCAN_MS;
 // Detectors have settled once every bound sensor has a state; a sensor still
 // without one after this long counts as occupied at the start-up scan.
 static constexpr uint32_t SETTLE_LIMIT_MS = 3000;
+// After a (re)connect, an end takes a new link from its Link topic only once
+// its own has come back from the broker, or this long after it went out.
+static constexpr uint32_t LINK_ECHO_MS = 5000;
 
 namespace {
 // Remote Online and /State topics carry ACTIVE or INACTIVE (spec, What each board publishes).
@@ -215,6 +218,9 @@ void MrLogicComponent::end_listen_(EndBinding &b) {
   const std::string &link = b.linked;
   const size_t at = link.rfind('/');
   if (at == std::string::npos || at == 0 || at == link.size() - 1 || link == this->board_ + "/" + b.name) return;
+  // A wildcard would hear other boards' ends, or get the subscription refused
+  // (rule 24: such a link is empty).
+  if (link.find_first_of("+#") != std::string::npos) return;
   const std::string board = link.substr(0, at), end = link.substr(at + 1);
   uint16_t tracks = 0;
   const ::logic_core::Table &t = this->table_data_;
@@ -563,7 +569,7 @@ void MrLogicComponent::scan_() {
   const bool connected = mqtt::global_mqtt_client != nullptr && mqtt::global_mqtt_client->is_connected();
   if (connected != this->broker_) {
     this->broker_ = connected;
-    for (auto &b : this->ends_) b.link_sent = false;
+    for (auto &b : this->ends_) b.link_sent = b.link_echoed = false;
     this->ends_refresh_ = true;
     Event e;
     e.kind = Event::BROKER;
@@ -752,7 +758,10 @@ void MrLogicComponent::apply_(const ::logic_core::ScanOut &out) {
         break;
       case Publish::END_LINK:
         this->mqtt_publish_(this->end_topic_(this->board_, p.resource, "/Link"), p.value);
-        if (EndBinding *b = this->find_end_(p.resource)) b->link_sent = true;
+        if (EndBinding *b = this->find_end_(p.resource)) {
+          if (!b->link_sent) b->link_sent_ms = millis();
+          b->link_sent = true;
+        }
         break;
       case Publish::END_BLOCK:
         this->mqtt_publish_(this->end_topic_(this->board_, p.resource, "/" + std::to_string(p.track) + "/Block"), p.value);
@@ -803,9 +812,17 @@ void MrLogicComponent::mqtt_setup_() {
             EndBinding &end = this->ends_[index];
             // After a (re)connect the broker hands back the last retained
             // Link, which may be older than a change made here meanwhile: wait
-            // until this board has published its own. Its own echo changes nothing.
+            // until this board's own has come back. The broker sends the old
+            // one first, so it can arrive after the publish has gone out but
+            // never after its echo. Its own echo changes nothing. An empty
+            // Link only clears the topic, so after 5 s it counts as come back.
             if (!end.link_sent) return;
             const std::string link = trim_(payload);
+            if (!end.link_echoed && millis() - end.link_sent_ms < LINK_ECHO_MS) {
+              end.link_echoed = link == end.linked;
+              return;
+            }
+            end.link_echoed = true;
             if (link == end.linked) return;
             end.pending = true;
             end.pending_link = link;

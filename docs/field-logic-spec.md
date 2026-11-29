@@ -345,6 +345,7 @@ The link can also be set directly:
 - **Over MQTT:** `trains/track/end/<board>/<end>/Link`. The board publishes its link there, retained, and takes a new value from the same topic, as the [logic switch](#logic-switch) does.
 - **`end`** marks the end of the line: Block clear and Mast `stop`, so the last mast shows Approach.
 - **Empty**, or a neighbour not heard: Block occupied and Mast `stop`. That is fail safe, as with any remote input.
+- **No wildcards.** A link with `+` or `#` in it is empty, and a pairing announcement with one is ignored: as an MQTT topic it would hear other boards' ends, or be refused by the broker (decided 2026-11-29, F1 review).
 - **Both sides must agree.** If A says it meets `kiama-north-k7m4x2/B` but that end names someone else, both treat the link as empty and log a `WARN`. A wrong link shows Stop, never a false Clear.
 
 A link does not change the rules or the version code. Each end publishes its state in words (for example *Paired with kiama-north-k7m4x2/B, heard*). Try it treats each end's two values as remote inputs.
@@ -1035,6 +1036,7 @@ In `configurator/test/`, run through `configurator/package.json`:
   - an end offers its Block and Mast; a pass-through offers its own sensors OR the far end's Block, and the far end's Mast
   - two paired ends cannot hold each other occupied
   - an empty, unheard or disagreeing link reads occupied and `stop`; `end` reads clear and `stop`
+  - a link or pairing announcement with an MQTT wildcard (`+`, `#`) is empty or ignored
   - track numbering at a joint, with one board turned round
   - changing a link changes no rule and not the version code
   - pairing: two ends pressed together pair; a third end in the window, or a track-count mismatch, pairs none; a window that expires leaves the link unchanged.
