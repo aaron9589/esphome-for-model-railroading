@@ -2170,6 +2170,21 @@ button.clear-page {
   margin-left: auto;
 }
 
+/* Its settings, open: the cards nested under the line, joined to it. */
+.logic-field-line:has(+ .logic-folded) {
+  margin-bottom: 0;
+  border-radius: 10px 10px 0 0;
+}
+
+.logic-folded {
+  margin-bottom: 1rem;
+  padding: 0.75rem 1rem 0.1rem;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-top: 0;
+  border-radius: 0 0 10px 10px;
+}
+
 .link-button {
   min-height: 0;
   padding: 0.25rem 0.4rem;

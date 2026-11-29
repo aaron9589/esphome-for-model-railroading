@@ -174,6 +174,7 @@
     });
     line.append(toggle);
     root.append(line);
+    if (state.settings) global.EsphomeMrLogicUi?.renderFolded(root, config, ctx);
 
     // The step shown stays the step shown until the person moves on, or it
     // closes (its track erased): finishing a step never jumps ahead.
