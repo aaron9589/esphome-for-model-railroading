@@ -232,10 +232,22 @@ A rule that keeps a signal at Stop also keeps its route from being set, so nothi
 **Your own rules.** Use **Add a rule** under any signal, turnout or lamp:
 
 1. Pick the **Rule**: for a signal, *Keep at Stop while*, *Keep at Stop unless* or *No better than Approach while*; for a turnout, *Lock it while* or *Only its own buttons move it while*; for a lamp, *Light while* or *Flash while*.
-2. Pick what it reads under **Condition 1**: a block, turnout, signal, switch or button, and what it must be. **Add a condition** adds another, with **All of them** or **Any of them**.
-3. Click **Save the rule**. It reads back as a sentence. **Remove** takes it away.
+2. Under **It applies when**, pick *all of its conditions are true* or *any one of its conditions is true*. Take care with *all*: each condition you add makes the rule apply less often, since all of them must be true at once.
+3. Pick what it reads under **Condition 1**: a block, turnout, signal, switch, MQTT topic or button, and what it must be. **Add a condition** adds another.
 
-**Buttons, switches and lamps.** Click an empty dot on the drawing to put one there. Pick its **Kind**, give it a name and a pin, and click **Put it here**. A switch is a toggle on the fascia, on when closed to GND. A lamp is an LED.
+A line under the form says what the rule means as it stands, such as *Signal 1 is held at Stop only while all three are true at once. While it is held, the board doesn't set or lock a route for it.* Read it before you save.
+
+4. Click **Save the rule**. It reads back as a sentence, with what it means under it.
+
+A rule on a signal also says what it does **on each route** from the signal, worked out from the turnouts each route needs set and the blocks it needs clear:
+
+- *To WestMain: clears only when Switch 1 last said "ACTIVE".* It depends on what is left of the rule.
+- *To WestLoop: never clears, since this route needs Turnout 2 thrown.* Shown in amber: the rule holds the signal whenever this route is set, so a train can never be signalled this way. If you didn't mean that, change the rule.
+- *To WestMain: this rule never holds it back, since this route needs Crossing clear.* The rule can't apply while this route could be set, so it changes nothing here. **Edit** opens it in the same form, as **Change this rule**: change it and click **Save the rule**, or **Cancel** to leave it as it was. **Remove** takes it away.
+
+Several rules on one signal add up: it stays at Stop while any of them says so, and its route is set only when all of them allow it to clear. Two rules are the same as one rule with both conditions and *any one of its conditions is true*.
+
+**Buttons, switches and lamps.** Click an empty dot on the drawing to put one there. Pick its **Kind**, give it a name and a pin, and click **Put it here**. A switch is a toggle on the fascia, on when closed to GND. A lamp is an LED. An **MQTT topic** has no pin: it reads messages from somewhere else, such as a JMRI internal sensor. Give it the whole **Topic** (`trains/track/sensor/IS12`, say) and its **On message** and **Off message** (ACTIVE and INACTIVE to start with). A rule reads it as *last said "ACTIVE"* or *last said "INACTIVE"*. It reads off until the board hears one of them, and other messages change nothing.
 
 Success looks like:
 - No message at the top of the page.
@@ -249,7 +261,8 @@ Success looks like:
 
 - Click a **block** to put a train in it, and again to take it out. This is the block's own sensor.
 - Click a **violet block break** for a train over its sensor, and again when the train has passed. Both blocks beside it read occupied, and a block held only by that sensor is drawn as a dashed red line. **Sensors at block breaks** in the panel lists each one, with **Flip**.
-- Click a **turnout** to throw it (unless it is locked), a **button** to press it, a **switch** to flip it.
+- Click a **turnout** to throw it (unless it is locked), a **button** to press it, a **switch** or **MQTT topic** to flip it.
+- **On the panel** lists your switches, MQTT topics, buttons and lamps with what each is now (a switch *On* or *Off*, an MQTT topic's last message, a lamp *Lit*, *Flashing* or *Off*), and each value is shown beside its piece on the drawing too. **Flip** and **Press** work there as on the drawing. An MQTT topic says *Nothing heard yet: reads off* until you first flip it, as the board does after a restart. A piece no rule reads says so, and can't be flipped.
 - Click a **signal** to see what it shows and why. **Ask for a route** and **Cancel its route** do what its button, or CATS, would. In Manual, a route that can't be set when you ask is not kept: **What happened** says the request was dropped.
 - Time runs as it does on the board, in real time: the clock beside the Auto line counts the seconds. **Pause** stops it, and **Carry on** starts it again. **Start again** clears everything.
 - **Switch to Manual** flips the Auto switch.

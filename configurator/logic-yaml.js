@@ -1841,6 +1841,12 @@
       .map((piece) => ({ ...piece, id: `${piece.id}_${kind === "switches" ? "switch" : "lamp"}` }));
   }
 
+  // A track plan switch fed from an MQTT topic (an MQTT topic piece), not a
+  // pin: only with MQTT on and a topic to hear (else validation says so).
+  function topicSwitch(config, item) {
+    return mqttOn(config) && typeof item.topic === "string" && item.topic.trim() !== "";
+  }
+
   // A rule's lock: a turnout's name, or { turnout, with } for one held with
   // a resource (a track plan's route locking).
   function lockTurnout(item) {
@@ -2259,6 +2265,7 @@
     lines.push('    name: "Logic version"');
     lines.push("    entity_category: diagnostic");
     lines.push(`    lambda: 'return {"${versionCode(config)}"};'`);
+    emitTopicTextSensors(lines, config);
     emitEndTextSensors(lines, config);
   }
 
@@ -2278,6 +2285,23 @@
       lines.push("    max_length: 64");
       lines.push("    optimistic: true");
       lines.push("    restore_value: true");
+    }
+  }
+
+  // Each MQTT topic piece's topic: its on message turns its binary sensor on,
+  // its off message off; any other message changes nothing.
+  function emitTopicTextSensors(lines, config) {
+    const { yamlQuote, cppString } = M();
+    for (const item of pieceIds(config, "switches")) {
+      if (!topicSwitch(config, item)) continue;
+      lines.push("  - platform: mqtt_subscribe");
+      lines.push(`    id: ${item.id}_topic`);
+      lines.push("    internal: true");
+      lines.push(`    topic: ${yamlQuote(item.topic.trim())}`);
+      lines.push("    on_value:");
+      lines.push("      - lambda: |-");
+      lines.push(`          if (x == ${cppString(String(item.payloadOn ?? "").trim())}) id(${item.id}).publish_state(true);`);
+      lines.push(`          else if (x == ${cppString(String(item.payloadOff ?? "").trim())}) id(${item.id}).publish_state(false);`);
     }
   }
 
@@ -2352,6 +2376,15 @@
     }
     // The track plan's switches: a toggle on the fascia, on when closed to GND.
     for (const item of pieceIds(config, "switches")) {
+      if (topicSwitch(config, item)) {
+        // An MQTT topic piece: set by its topic's text sensor, and with no
+        // state (so off to the rules) until its on or off message is heard.
+        lines.push("  - platform: template");
+        lines.push(`    id: ${item.id}`);
+        lines.push(`    name: ${M().yamlQuote(M().entityName(`${item.name} topic`))}`);
+        lines.push("    internal: true");
+        continue;
+      }
       const pin = buttonPin(item);
       if (pin) emitPinInput(lines, config, pin, item.id, `${item.name} switch`);
     }
@@ -2431,7 +2464,7 @@
       }
     }
     for (const [kind, key, field] of [["switches", "switches", "sensor"], ["lamps", "lamps", "output"]]) {
-      const items = pieceIds(config, kind).filter((p) => buttonPin(p));
+      const items = pieceIds(config, kind).filter((p) => buttonPin(p) || (kind === "switches" && topicSwitch(config, p)));
       if (!items.length) continue;
       lines.push(`  ${key}:`);
       for (const item of items) {

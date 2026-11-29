@@ -11,11 +11,12 @@
   const text = (value) => (typeof value === "string" ? value.trim() : "");
 
   const TEXT = Object.freeze({
-    kinds: Object.freeze({ button: "Button", switch: "Switch", lamp: "Lamp" }),
+    kinds: Object.freeze({ button: "Button", switch: "Switch", lamp: "Lamp", topic: "MQTT topic" }),
     pieceHint: Object.freeze({
       button: "A push button on the fascia, wired to GND.",
       switch: "A toggle on the fascia, wired to GND: on when closed.",
       lamp: "An LED on the fascia.",
+      topic: "A message from somewhere else on MQTT, such as a JMRI sensor or another program. It is on after its on message and off after its off message, and off until the board has heard one. Other messages change nothing.",
     }),
     // The rule words, by what a rule is on.
     rules: Object.freeze({
@@ -29,8 +30,56 @@
     }),
     ruleHint: Object.freeze({
       stopWhile: "A rule can only hold a signal back. It never clears one past what the drawing allows.",
+      stopUnless: "A rule can only hold a signal back. It never clears one past what the drawing allows.",
+      approachWhile: "A rule can only hold a signal back. It never clears one past what the drawing allows.",
       ownButtonsWhile: "JMRI, CATS and rules can't move it; its fascia buttons can.",
     }),
+    // What a rule means, in plain words: who does what, then when.
+    means: Object.freeze({
+      doing: Object.freeze({
+        stopWhile: (t) => `${t} is held at Stop`,
+        stopUnless: (t) => `${t} can clear`,
+        approachWhile: (t) => `${t} shows no better than Approach`,
+        lockWhile: (t) => `${t} is locked`,
+        ownButtonsWhile: (t) => `${t} listens to its own buttons alone`,
+        lightWhile: (t) => `${t} is lit`,
+        flashWhile: (t) => `${t} flashes`,
+      }),
+      one: "while that is true",
+      onlyOne: "only while that is true",
+      both: "only while both are true at once",
+      all: (n) => `only while all ${n} are true at once`,
+      any: "while any one of them is true",
+      // What it does to the signal's routes.
+      routes: Object.freeze({
+        stopWhile: "While it is held, the board doesn't set or lock a route for it.",
+        stopUnless: "Until then, the board doesn't set or lock a route for it.",
+        approachWhile: "Its route is still set, since it can still clear to Approach.",
+      }),
+    }),
+    // What a signal's rule does on each of its routes.
+    onRoutes: "On each route:",
+    route: Object.freeze({
+      // It always holds the signal back on this route.
+      always: Object.freeze({
+        stopWhile: (to, facts) => `To ${to}: never clears, since this route needs ${facts}.`,
+        stopUnless: (to, facts) => `To ${to}: never clears, since this route needs ${facts}.`,
+        approachWhile: (to, facts) => `To ${to}: never better than Approach, since this route needs ${facts}.`,
+      }),
+      // It never applies on this route.
+      never: (to, facts) => `To ${to}: this rule never holds it back, since this route needs ${facts}.`,
+      // It depends on the rest.
+      depends: Object.freeze({
+        stopWhile: (to, words) => `To ${to}: held at Stop while ${words}.`,
+        stopUnless: (to, words) => `To ${to}: clears only when ${words}.`,
+        approachWhile: (to, words) => `To ${to}: no better than Approach while ${words}.`,
+      }),
+      fact: Object.freeze({
+        turnout: (t, position) => `${t} ${position}`,
+        clear: (b) => `${b} clear`,
+      }),
+    }),
+    number: (n) => ["", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"][n] || String(n),
     and: "and",
     or: "or",
     // A condition, in words.
@@ -46,6 +95,7 @@
       on: (w) => `${w} is on`,
       off: (w) => `${w} is off`,
       pressed: (b, t) => `${b} was pressed in the last ${t}`,
+      said: (w, payload) => `${w} last said "${payload}"`,
       something: "something the page can't put in words",
     }),
     seconds: (n) => (n === 1 ? "1 second" : `${n} seconds`),
@@ -69,11 +119,17 @@
     return TEXT.seconds(n);
   };
 
-  /** One condition in words. */
-  function sayCondition(c) {
+  // An MQTT topic piece by name, from the plan's pieces, or null.
+  const topicPiece = (pieces, name) => list(pieces).find((p) => isObject(p) && p.kind === "topic" && p.name === name) || null;
+
+  /**
+   * One condition in words. `pieces` (the plan's) lets an MQTT topic piece
+   * say the message it reads.
+   */
+  function sayCondition(c, pieces) {
     if (!isObject(c)) return TEXT.says.something;
     if (c.all || c.any) {
-      const parts = list(c.all || c.any).map(sayCondition);
+      const parts = list(c.all || c.any).map((part) => sayCondition(part, pieces));
       return parts.join(` ${c.all ? TEXT.and : TEXT.or} `);
     }
     if (c.not && isObject(c.not) && c.not.mast !== undefined && [].concat(c.not.is)[0] === "stop") return TEXT.says.notStop(c.not.mast);
@@ -84,14 +140,96 @@
     }
     if (c.turnout !== undefined) return c.is === "thrown" ? TEXT.says.thrown(c.turnout) : TEXT.says.closed(c.turnout);
     if (c.mast !== undefined) return c.for ? TEXT.says.stopFor(c.mast, secondsOf(c.for)) : TEXT.says.stop(c.mast);
-    if (c.switch !== undefined) return c.is === "off" ? TEXT.says.off(c.switch) : TEXT.says.on(c.switch);
+    if (c.switch !== undefined) {
+      const topic = topicPiece(pieces, c.switch);
+      const payload = topic && text(c.is === "off" ? topic.payloadOff : topic.payloadOn);
+      if (payload) return TEXT.says.said(c.switch, payload);
+      return c.is === "off" ? TEXT.says.off(c.switch) : TEXT.says.on(c.switch);
+    }
     if (c.button !== undefined) return TEXT.says.pressed(c.button, secondsOf(c.within || "30s"));
     return TEXT.says.something;
   }
 
   /** A rule as one sentence, as the page shows it on its signal, turnout or lamp. */
-  function sentence(rule) {
-    return `${TEXT.rules[rule?.kind] || rule?.kind}: ${sayCondition(rule?.when)}.`;
+  function sentence(rule, pieces) {
+    return `${TEXT.rules[rule?.kind] || rule?.kind}: ${sayCondition(rule?.when, pieces)}.`;
+  }
+
+  /**
+   * What a rule means, in plain words, for the line under it and the form:
+   * who does what, and when, by how its conditions join; for a signal, what
+   * it does to its routes. `kind`, `on` and `when` as stored; "" with no
+   * condition yet.
+   */
+  function meaning(rule) {
+    const thing = thingOf(rule);
+    const doing = TEXT.means.doing[rule?.kind];
+    const { join, parts } = partsOf(rule?.when);
+    if (!thing || !doing || !parts.length) return "";
+    const when = parts.length === 1 ? (rule.kind === "stopUnless" ? TEXT.means.onlyOne : TEXT.means.one)
+      : join === "any" ? TEXT.means.any : parts.length === 2 ? TEXT.means.both : TEXT.means.all(TEXT.number(parts.length));
+    const routes = thing.kind === "mast" ? TEXT.means.routes[rule.kind] : "";
+    return [`${doing(thing.name)} ${when}.`, routes].filter(Boolean).join(" ");
+  }
+
+  /**
+   * A condition read against what a route needs (its turnouts set and its
+   * blocks clear): { value: true | false | null, facts, rest }. `value` is
+   * null when it depends on something else; `facts` are the route's facts
+   * that decided it; `rest` is what is left to decide it (null when known).
+   */
+  function onRoute(c, route) {
+    const known = (value, fact) => ({ value, facts: [fact], rest: null });
+    const open = { value: null, facts: [], rest: c };
+    if (!isObject(c)) return open;
+    if (c.all || c.any) {
+      const isAll = !!c.all;
+      const parts = list(c.all || c.any).map((part) => onRoute(part, route));
+      // all: one false decides it; any: one true does.
+      const decider = parts.filter((p) => p.value === !isAll);
+      if (decider.length) return { value: !isAll, facts: decider.flatMap((p) => p.facts), rest: null };
+      const left = parts.filter((p) => p.value === null);
+      if (!left.length) return { value: isAll, facts: parts.flatMap((p) => p.facts), rest: null };
+      return { value: null, facts: [], rest: left.length === 1 ? left[0].rest : { [isAll ? "all" : "any"]: left.map((p) => p.rest) } };
+    }
+    if (c.not !== undefined) {
+      const inner = onRoute(c.not, route);
+      return inner.value === null ? { value: null, facts: [], rest: c } : { ...inner, value: !inner.value };
+    }
+    if (c.board !== undefined) return open;
+    if (c.turnout !== undefined && (c.is === "closed" || c.is === "thrown")) {
+      const set = list(route?.turnouts).find((t) => t.turnout === c.turnout);
+      return set ? known(set.position === c.is, TEXT.route.fact.turnout(set.turnout, set.position)) : open;
+    }
+    const block = c.block ?? c.sensor;
+    // The route needs it clear: occupied is false; clear is true, but clear
+    // for a time still depends on how long.
+    if (block !== undefined && list(route?.clear).includes(block)) {
+      if (c.is === "clear") return c.for ? open : known(true, TEXT.route.fact.clear(block));
+      return known(false, TEXT.route.fact.clear(block));
+    }
+    return open;
+  }
+
+  /**
+   * What a signal's rule does on each of its routes: [{ to, effect: "always" |
+   * "never" | "depends", text }]. "always": it holds the signal back whenever
+   * that route is set (for a Stop rule, the signal can never clear that way);
+   * "never": it never applies there. `routes` are the builder's for the
+   * signal (`look(config).routes[mast]`); `pieces` the plan's, for words.
+   */
+  function routeEffects(rule, routes, pieces) {
+    const kind = rule?.kind;
+    if (!TEXT.route.always[kind] || !isObject(rule?.when)) return [];
+    const and = (facts) => [...new Set(facts)].join(` ${TEXT.and} `);
+    return list(routes).map((route) => {
+      const read = onRoute(rule.when, route);
+      // Whether the rule holds the signal back: Unless holds it when its condition fails.
+      const holds = read.value === null ? null : kind === "stopUnless" ? !read.value : read.value;
+      if (holds === true) return { to: route.to, effect: "always", text: TEXT.route.always[kind](route.to, and(read.facts)) };
+      if (holds === false) return { to: route.to, effect: "never", text: TEXT.route.never(route.to, and(read.facts)) };
+      return { to: route.to, effect: "depends", text: TEXT.route.depends[kind](route.to, sayCondition(read.rest, pieces)) };
+    });
   }
 
   /** What a rule is on: { kind: "mast" | "turnout" | "lamp", name }, or null. */
@@ -143,11 +281,16 @@
       { id: "on", make: (n) => ({ switch: n, is: "on" }) },
       { id: "off", make: (n) => ({ switch: n, is: "off" }) },
     ],
+    // An MQTT topic piece: to the rules, a switch.
+    topic: [
+      { id: "on", make: (n) => ({ switch: n, is: "on" }) },
+      { id: "off", make: (n) => ({ switch: n, is: "off" }) },
+    ],
     button: [{ id: "pressed", timed: true, make: (n, s) => ({ button: n, is: "pressed", within: `${s}s` }) }],
   });
 
   /** A condition's subject, choice and seconds, for the editor: { kind, name, id, seconds }, or null. */
-  function readCondition(c) {
+  function readCondition(c, pieces) {
     if (!isObject(c)) return null;
     const seconds = (t) => {
       const m = /^(\d+(?:\.\d+)?)(ms|s)$/.exec(String(t || ""));
@@ -157,7 +300,7 @@
     if (c.block !== undefined || c.sensor !== undefined) return { kind: "block", name: c.block ?? c.sensor, id: c.for ? "occupiedFor" : c.is === "clear" ? "clear" : "occupied", seconds: seconds(c.for) };
     if (c.turnout !== undefined) return { kind: "turnout", name: c.turnout, id: c.is === "thrown" ? "thrown" : "closed", seconds: 30 };
     if (c.mast !== undefined) return { kind: "mast", name: c.mast, id: c.for ? "stopFor" : "stop", seconds: seconds(c.for) };
-    if (c.switch !== undefined) return { kind: "switch", name: c.switch, id: c.is === "off" ? "off" : "on", seconds: 30 };
+    if (c.switch !== undefined) return { kind: topicPiece(pieces, c.switch) ? "topic" : "switch", name: c.switch, id: c.is === "off" ? "off" : "on", seconds: 30 };
     if (c.button !== undefined) return { kind: "button", name: c.button, id: "pressed", seconds: seconds(c.within) };
     return null;
   }
@@ -166,6 +309,19 @@
   function partsOf(when) {
     if (isObject(when) && (when.all || when.any)) return { join: when.any ? "any" : "all", parts: list(when.all || when.any) };
     return { join: "all", parts: isObject(when) ? [when] : [] };
+  }
+
+  /**
+   * A rule as the editor's form holds it: { kind, join, parts: [{ kind,
+   * name, choice, seconds }] }, or null when a condition is one the form
+   * cannot show (a nested and/or, say), so the rule can only be removed.
+   */
+  function draftOf(rule, pieces) {
+    if (!isObject(rule) || !isObject(rule.when)) return null;
+    const { join, parts } = partsOf(rule.when);
+    const read = parts.map((c) => readCondition(c, pieces));
+    if (!read.length || read.some((r) => !r || !CHOICES[r.kind]?.some((c) => c.id === r.id))) return null;
+    return { kind: rule.kind, join, parts: read.map((r) => ({ kind: r.kind, name: r.name, choice: r.id, seconds: r.seconds })) };
   }
 
   /** The `when` for some conditions joined one way. */
@@ -239,7 +395,7 @@
     return { pieces: [], rules: otherSignals.map((mast) => ({ on: { mast }, kind: "stopWhile", when: waits })) };
   }
 
-  global.EsphomeMrLogicUiOwn = { TEXT, ON, CHOICES, sayCondition, sentence, thingOf, readsOf, readCondition, partsOf, joinParts, exampleHold, exampleLocalPanel, exampleFirst };
+  global.EsphomeMrLogicUiOwn = { TEXT, ON, CHOICES, sayCondition, sentence, meaning, onRoute, routeEffects, thingOf, readsOf, readCondition, partsOf, joinParts, draftOf, exampleHold, exampleLocalPanel, exampleFirst };
 
   if (global.EsphomeMrLogicUi) {
     // Its words are linted with the page's; the page itself is logic-ui-plan.js.

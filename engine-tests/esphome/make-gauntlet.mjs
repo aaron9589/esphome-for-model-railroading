@@ -92,16 +92,22 @@ config.logic = {
   ],
 };
 // Pieces (TP 7): a switch and a lamp on the fascia, with P2 locked so only
-// its own buttons move it while the switch is on, and the lamp lit then.
+// its own buttons move it while the switch is on, and the lamp lit then. An
+// MQTT topic piece (a JMRI sensor's messages) lights the lamp too.
 // They are built from a track plan with no track, and run beside the
 // hand-written rules above: the board runs its own logic keys (useOwnItems).
 const pieces = {
   ...config,
   logic: { mode: "field", plan: {
-    pieces: [{ kind: "switch", name: "Local", at: [0, 0], pin: "GPIO13" }, { kind: "lamp", name: "Local lamp", at: [1, 0], pin: "GPIO15" }],
+    pieces: [
+      { kind: "switch", name: "Local", at: [0, 0], pin: "GPIO13" },
+      { kind: "lamp", name: "Local lamp", at: [1, 0], pin: "GPIO15" },
+      { kind: "topic", name: "Yard call", at: [2, 0], topic: "trains/track/sensor/IS12", payloadOn: "ACTIVE", payloadOff: "INACTIVE" },
+    ],
     rules: [
       { on: { turnout: "P2" }, kind: "ownButtonsWhile", when: { switch: "Local", is: "on" } },
       { on: { lamp: "Local lamp" }, kind: "flashWhile", when: { switch: "Local", is: "on" } },
+      { on: { lamp: "Local lamp" }, kind: "lightWhile", when: { switch: "Yard call", is: "on" } },
     ],
   } },
 };

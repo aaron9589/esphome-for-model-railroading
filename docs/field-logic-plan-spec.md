@@ -202,8 +202,11 @@ Two turnouts joined by one diagonal between two parallel tracks make a **crossov
 | Button | a push button on the fascia, wired to GND | name, pin |
 | Switch | a toggle on the fascia, wired to GND | name, pin, what *on* means (such as Local) |
 | Lamp | an LED on the fascia | name, pin |
+| MQTT topic | a message from somewhere else on MQTT, such as a JMRI internal sensor or another program (added 2026-11-29) | name, topic, on message, off message |
 
-A piece does nothing on its own: rules read buttons and switches, and rules light lamps.
+A piece does nothing on its own: rules read buttons, switches and MQTT topics, and rules light lamps.
+
+An MQTT topic is a switch to the rules: on after its on message, off after its off message, and off until the board has heard one (after a restart, say), so a retained message is best. Any other message on the topic changes nothing. It reads one whole topic (no `+` or `#`), needs two different messages, and needs MQTT on. It has no pin, and Try it flips it like a switch.
 
 ### Rules
 
@@ -215,7 +218,7 @@ A rule lives on the thing it affects and is one sentence:
 | a turnout | **Lock it while** … · **Only its own buttons move it while** … (JMRI, CATS and rules can't, its fascia buttons can) |
 | a lamp | **Light while** … · **Flash while** … |
 
-The … is a condition: a block occupied or clear, or with a train in it for a time; a turnout closed or thrown; a signal at Stop or not, or *has shown Stop for* a time; a switch on or off; a button pressed in the last so many seconds; any of these on a linked board; joined with *and* or *or*.
+The … is a condition: a block occupied or clear, or with a train in it for a time; a turnout closed or thrown; a signal at Stop or not, or *has shown Stop for* a time; a switch on or off; an MQTT topic's last message its on or its off message; a button pressed in the last so many seconds; any of these on a linked board; joined with *and* or *or*.
 
 - A rule can only hold a signal back. It never clears one past what the drawing allows.
 - A rule that keeps a controlled signal at Stop (*Keep at Stop while* or *unless*) also keeps its routes from being set (decided 2026-11-29): each route of the signal checks that the rule allows it to clear, so nothing is taken or locked for a signal the rule holds. In Auto the request waits until it does; in Manual it is tried once, as any request. A route already set stays set if the rule then holds the signal: it is cancelled or released as usual. *No better than Approach while* lets the signal clear, so it does not stop the route.
@@ -308,7 +311,7 @@ One key, `logic.plan`. `logic.mode` stays `field`. Positions are grid points, `[
 - A controlled signal's `manualOnly` (left out when false) and `button` (its pin, left out when it has none). A block signal ignores both.
 - `auto` is the Auto/Manual switch: `startsOn` (Auto at first, the default) and the fascia toggle's `pin` (left out when there is none).
 - A block is named by any piece of track in it (`at`). `release` and `approachLock` are its Timing, left out when usual.
-- `pieces[].kind` is `button`, `switch` or `lamp`. `rules[].on` is a `mast`, `turnout` or `lamp`; `kind` is one of the rule words above; `when` is a condition in the rule table's own form.
+- `pieces[].kind` is `button`, `switch`, `lamp` or `topic`. A `topic` piece has `topic`, `payloadOn` and `payloadOff` in place of `pin`; a rule reads it as a switch (`{ "switch": "<name>", "is": "on" | "off" }`), and the builder hands it to the board as a switch with its topic. `rules[].on` is a `mast`, `turnout` or `lamp`; `kind` is one of the rule words above; `when` is a condition in the rule table's own form.
 - `aspects` are the [MSS indications](mss-emulation-spec.md#masts); a CATS mast needs none.
 - The `sections` key of TP 2 goes: routes replace it.
 - A board in Field Logic reads only `logic.plan` (with Share and linked boards). The old page's keys (`blocks`, `layers`, `resources`, `buttons`, `masts`) are not read.
