@@ -32,6 +32,33 @@ test("each rule is a group of its own, after the drawing's, that can only hold i
   assert.deepEqual(built.buttons.map((b) => b.name).at(-1), "Go");
 });
 
+test("a rule that keeps a controlled signal at Stop keeps its route from being set: nothing is taken until the rule allows it", () => {
+  const config = board("gauntlet");
+  E.addPiece(config, { kind: "switch", name: "Hold", at: [1, 1], pin: "GPIO4" });
+  E.addRule(config, { on: { mast: "Left Bridge" }, kind: "stopWhile", when: { switch: "Hold", is: "on" } });
+  E.addRule(config, { on: { mast: "Left Bridge" }, kind: "approachWhile", when: { block: "Right", is: "occupied" } });
+  assert.deepEqual(errors(config), []);
+  // Each of its routes checks the Stop rule; No better than Approach still lets it clear.
+  const moves = plain(B.build(config)).layers.find((l) => l.name === "Left Bridge moves");
+  for (const r of moves.rules) assert.deepEqual(r.checks.at(-1), { not: { switch: "Hold", is: "on" } });
+  assert.ok(moves.rules.every((r) => !JSON.stringify(r.checks).includes("Right\",\"is\":\"occupied")));
+  // In Auto: a train arrives while the switch holds the signal. Nothing is taken.
+  const engine = Engine.createEngine(plain(L.logicTable(config)), { logic: "on", broker: "connected" });
+  const scan = (n = 1) => { for (let i = 0; i < n; i += 1) engine.scan(); };
+  const taken = () => Object.entries(engine.state().resources).filter(([, v]) => v !== "IDLE").map(([k]) => k);
+  scan();
+  engine.event({ switch: "Hold", is: "on" });
+  engine.event({ sensor: "Left current", is: "occupied" });
+  scan(50);
+  assert.equal(engine.state().masts["Left Bridge"], "R292");
+  assert.deepEqual(taken(), []);
+  // The switch lets go: the request, still waiting, sets the route then.
+  engine.event({ switch: "Hold", is: "off" });
+  scan(2);
+  assert.notEqual(engine.state().masts["Left Bridge"], "R292");
+  assert.ok(taken().length > 0, "the route is set once the rule allows it");
+});
+
 test("turnout and lamp rules: a field lock, a lock only its own buttons get past, a lamp lit or flashing", () => {
   const config = board("passing-siding");
   E.addPiece(config, { kind: "switch", name: "Local", at: [8, 3], pin: "GPIO13" });

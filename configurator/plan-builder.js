@@ -1033,6 +1033,16 @@
         if (!best) return report("ruleKind", TEXT.ruleKind(n, thing));
         if (rule.kind === "stopWhile") rules = [plain(not, { mast: thing, aspect: best })];
         else if (rule.kind === "stopUnless") rules = [plain(when, { mast: thing, aspect: best })];
+        // A rule that keeps a controlled signal at Stop keeps its routes from
+        // being set too: each route checks it, so nothing is taken or locked
+        // for a signal that could not clear. In Auto the request waits for
+        // it; in Manual it is tried once. Approach lets the signal clear.
+        if (rule.kind === "stopWhile" || rule.kind === "stopUnless") {
+          const allows = rule.kind === "stopWhile" ? not : when;
+          for (const group of layers.filter((l) => l.routes === true)) {
+            for (const r of list(group.rules)) if (r?.then?.mast === thing) r.checks = [...list(r.checks), allows];
+          }
+        }
         else rules = [plain(not, { mast: thing, aspect: best }), ...(approach ? [plain(when, { mast: thing, aspect: approach })] : [])];
       } else if (what === "turnout") {
         rules = [plain(when, { lock: [rule.kind === "ownButtonsWhile" ? { turnout: thing, own: true } : thing] })];

@@ -280,16 +280,18 @@ const wait = (ms) => page.clock.runFor(ms);
 const live = (cls) => tryCard.locator(`#logic-try-grid .plan-live.is-${cls}`).count();
 await pauseClock();
 await expectText(tryCard, "The board is in Auto", "Step 8");
-// A train in Left asks for Left Bridge's route: set, but held at Stop by the rule.
+// A train in Left asks for Left Bridge's route, which waits: the rule holds
+// the signal, so nothing is taken until the button is pressed.
 await tryClick(0.5, 0);
 await wait(1000);
-if (!(await live("route"))) throw new Error("Step 8: Left Bridge's route should be set, in green.");
+if (await live("route")) throw new Error("Step 8: Left Bridge's route should wait for the button, not be set.");
 await tryClick(2, 0);
 await expectText(tryPanel, ["Signal Left Bridge", "Shows Stop."], "Step 8, held by the rule");
 await snap(tryCard, "11-try-route");
-// Press the button: Left Bridge clears.
+// Press the button: the route is set, and Left Bridge clears.
 await tryClick(...buttonAt);
 await wait(100);
+if (!(await live("route"))) throw new Error("Step 8: Left Bridge's route should be set, in green, once the button is pressed.");
 await tryClick(2, 0);
 await expectText(tryPanel, "Shows Clear.", "Step 8, the button pressed");
 // A train waiting in Right is held: the bridge is Left Bridge's.
