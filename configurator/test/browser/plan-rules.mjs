@@ -204,9 +204,47 @@ await page.waitForFunction(() => /PE local On/.test(document.querySelector(".pla
 assert.ok((await page.locator("#logic-try-grid .plan-live-value").allTextContents()).includes("On"), "the value is drawn beside the switch");
 await shot("rules-4-try");
 
+// 5. A diamond: Let one line go first, from West signal, writes a rule on
+// North signal. Then a linked board's signal in a rule on North signal.
+const diamond = JSON.parse(fs.readFileSync(path.join(configuratorDir, "test/cases/plan/diamond.json"), "utf8")).module;
+await page.evaluate((m) => {
+  state.blocks = [];
+  state.points = [];
+  state.signals.masts = [];
+  const aspects = ["R292", "R285", "ADV_NORM", "R281", "R282", "R283", "R286"].map((label, i) => ({
+    label, states: [`${label}; Lit; Unheld`], startup: i === 0, lamps: [{ color: i ? "green" : "red", mode: "steady" }],
+  }));
+  addItems({ sensors: m.sensors, turnouts: m.turnouts || [], masts: m.masts.map((name) => ({ name, lamps: [{ name: "Head", count: 1 }], aspects })) });
+  state.logic = { mode: "field", plan: JSON.parse(JSON.stringify(m.plan)) };
+  // A linked board, as its file would give it: a block and a signal.
+  state.logic.remoteBoards = [{
+    name: "south-a3f9qp", share: true, blocks: [{ name: "Up current", topic: "trains/track/sensor/Up current" }], points: [],
+    signals: { masts: [{ name: "Home", topic: "trains/track/signalmast/Home", aspects: ["R292", "R281"], tags: { R292: "stop", R281: "clear" }, diverging: [] }] },
+    logic: { blocks: [{ name: "Up", topic: "trains/track/sensor/Up" }], resources: [], masts: [] },
+  }];
+  persist();
+  render();
+}, diamond);
+await page.click('.nav-item[data-view="logic"]');
+await page.click("#logic-step-behaviour");
+await click(2, 3);
+await page.click("#logic-plan-example-first-0");
+assert.deepEqual(await page.evaluate(() => state.logic.plan.rules), [{ on: { mast: "North signal" }, kind: "stopWhile", when: { block: "West", is: "occupied" } }]);
+await click(4, 1);
+assert.match(await panel.innerText(), /Rules on North signal\s+Keep at Stop while: West is occupied\./);
+// The linked board's items are offered, grouped by board.
+const offered = await page.locator("#logic-plan-cond-0 option").allInnerTexts();
+for (const label of ["Blocks on south-a3f9qp: Up", "Sensors on south-a3f9qp: Up current", "Signals on south-a3f9qp: Home"]) assert.ok(offered.includes(label), label);
+await page.selectOption("#logic-plan-cond-0", { label: "Signals on south-a3f9qp: Home" });
+assert.match(await page.locator("#logic-plan-rule-means").innerText(), /While a linked board can't be heard/);
+await page.click("#logic-plan-save-rule");
+assert.match(await panel.innerText(), /Keep at Stop while: Home on south-a3f9qp is at Stop\./);
+assert.deepEqual(await page.evaluate(() => state.logic.plan.rules[1].when), { board: "south-a3f9qp", mast: "Home", is: "stop" });
+await shot("rules-5-diamond");
+
 await browser.close();
 if (errors.length) {
   console.error(`The page logged errors:\n${errors.join("\n")}`);
   process.exit(1);
 }
-console.log("Your own pieces and rules work in the browser: a local panel, a lamp and an MQTT topic on the passing siding.");
+console.log("Your own pieces and rules work in the browser: a local panel, a lamp and an MQTT topic on the passing siding, and a diamond with a linked board.");

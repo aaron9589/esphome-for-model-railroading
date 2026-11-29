@@ -144,11 +144,36 @@ Setting up Field Logic with two kinds of building block, the drawing and your ow
 | TP 4 (#139) | **Routes**, as on the prototype: controlled signals asked for in Auto by the board, or in Manual by CATS or JMRI or a signal button, with a board-wide Auto/Manual switch; set all at once, released behind the train; route locking; paired crossovers; sections removed (engine changes in JS and C++). Amended 2026-11-27; built on the first attempt, #141 | Opus | merged (#144); fail-safe signed off | The cases in the track plan spec's work table pass in both engines |
 | TP 5 (#137) | **Checker on drawn plans** | Opus | built; fail-safe sign-off open | The passing siding and a station of 20 blocks, 10 signals and 8 turnouts are checked completely |
 | TP 5b (#147) | **Checker explores the Auto/Manual switch and holds** | Opus | built; fail-safe sign-off open | The plan cases are checked in Auto and Manual; the passing siding, scissors and station still complete |
-| TP 6 (#136) | **The new page**: steps, drawing, making hardware, protection shown, problems on the drawing | Sonnet | not started | A newcomer on an empty page has one thing to do; the TP 2 drawings can be drawn |
-| TP 7 (#126) | **Pieces, rules and examples**, with the switch, lamp and turnout-lock changes on the board | Opus, Sonnet | built; fail-safe review of the panel lock open | The gauntlet with a button, and an industry siding with a local panel, built from an empty page |
-| TP 8 (#127) | **Try it and Run a train** on the drawing | Sonnet | built | A meet on a crossing loop runs on the drawing |
+| TP 6 (#136) | **The new page**: steps, drawing, making hardware, protection shown, problems on the drawing | Sonnet | merged (#149) | A newcomer on an empty page has one thing to do; the TP 2 drawings can be drawn |
+| TP 7 (#126) | **Pieces, rules and examples**, with the switch, lamp and turnout-lock changes on the board | Opus, Sonnet | merged (#150); all three examples on the page, and linked boards' items in rules; fail-safe review of the panel lock open | The gauntlet with a button, and an industry siding with a local panel, built from an empty page |
+| TP 8 (#127) | **Try it and Run a train** on the drawing | Sonnet | merged (#151); real time (#156) | A meet on a crossing loop runs on the drawing |
 | TP 9 (#138) | **Remove the old Field Logic page** and its keys | Sonnet | done (#152, #154, and the plan-only keys) | No Field Logic screen but the new one is left |
-| TP 10 (#128) | **New Field Logic guide** and its pictures | Sonnet, Human reads | written; read-through open | A newcomer builds the gauntlet from it |
+| TP 10 (#128) | **New Field Logic guide** and its pictures | Sonnet, Human reads | written (#153); read-through open | A newcomer builds the gauntlet from it |
+
+Added along the way, from testing (all merged into `feature/logic`):
+
+| What | PR |
+|---|---|
+| A route asked for in Manual is tried once (cases README rule 39) | #157 |
+| A block break with a sensor: violet on the drawing, and Try it shows what it holds | #189 |
+| A rule that keeps a signal at Stop keeps its route from being set (spec amendment, #190) | #191 |
+| MQTT topic pieces; each piece's value in Try it; Edit a rule; the rule form as one sentence with what each rule means; what a signal's rule does on each route; two signals at one break each with a working form (#192) | #193 |
+
+## MSS patterns and Line ends — before Release 5
+
+MSS Logic rebuilt around the standard MSS nodes ([spec](mss-patterns-spec.md)), after Release 4, from feedback: a module is a row of Crossover, Cascade and Complex cascade boards on lines, and the page steps through it on its picture. Milestones *MSS patterns* (MP 1-7, #158-#164) and *Line ends* (LE 1-3, #183-#185). All merged.
+
+| # | Work item | PR |
+|---|---|---|
+| MP 1 (#158) | `mss-row.js`: a module as a row of standard nodes, turned into the existing description | #166 |
+| MP 2 (#159) | The page frame: steps, the module's picture, the old cards removed | #167 |
+| MP 3 (#160) | Pick your module: boards as cards, samples, drag and drop, plot then Make the module; boards on lines, side by side | #168, #171-#173, #175, #180, #181 |
+| MP 4 (#161) | Wire it, one part at a time on the picture | #169 |
+| MP 5 (#162) | Signals: LEDs or WS2812B, Advance Approach and Approach Diverging | #170, #182 |
+| MP 6 (#163) | Try it on the module's picture, in real time; the module card | #176, #178 |
+| MP 7 (#164) | The MSS guide follows the page's steps | #177 |
+| — | No maker's boards named (MSS is an open standard); each part's topic carries the board's name | #174, #179 |
+| LE 1-3 (#183-#185) | Line ends: a stub siding (Line stops) and a branch to its own end (Own end), through Wire it, Try it, the module card and Pair | #186-#188 |
 
 ## Release 5 — Wrap-up (5–8 days)
 
@@ -163,7 +188,8 @@ Setting up Field Logic with two kinds of building block, the drawing and your ow
 What each release has on `feature/logic` that differs from the specs' end state. None of it reaches users until the final merge, but testers use each milestone:
 
 - **Release 1** offers Field Logic with Share, Linked boards (sensors and turnouts) and Blocks only. It generates no component, no switch and no rules, and hides Starts on and the Try it step. A board saved in Release 1 gains the component and switch when downloaded again after Release 2.
-- **Releases 1–2** have no plant ends; Release 3 adds them. **Releases 1–3** have no MSS Logic in the mode list.
+- **Releases 1–2** have no plant ends; Release 3 adds them.
+- **What is left before Release 5** (2026-11-29): the fail-safe sign-offs (#53, #126, #137, #147), hardware acceptance (#26-#28, #41, #50, #56, #63), the guides' read-throughs (#64, #128, #66), then the merge (#67). **Releases 1–3** have no MSS Logic in the mode list.
 
 ## Order and dependencies
 
