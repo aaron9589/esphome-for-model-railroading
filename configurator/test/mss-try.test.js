@@ -21,7 +21,7 @@ function madeModule(preset = "passing") {
   config.blocks = [];
   config.points = [];
   config.signals = { mode: "addressable", masts: [] };
-  config.logic = { mode: "mss", mss: { row: R.preset(preset) } };
+  config.logic = { mode: "mss", mss: { row: Array.isArray(preset) ? R.named(preset) : R.preset(preset) } };
   const pins = ["GPIO14", "GPIO27", "GPIO26", "GPIO25", "GPIO33", "GPIO32", "GPIO16", "GPIO17", "GPIO19", "GPIO23", "GPIO18", "GPIO13"];
   let k = 0;
   R.use(config, config.logic.mss.row, ({ sensors, turnouts, masts }) => {
@@ -162,6 +162,33 @@ test("the module card lists the MSS boards, and says which board each part is on
   assert.match(card, /<td>Signal 1 to A siding<\/td><td>data GPIO\w+<\/td><td>MSS board 1, Complex cascade: on the diverging line, at the points<\/td>/);
   assert.ok(!card.includes("not used by the module"), "every part of the module says where it sits");
   assert.ok(!/junction|boundary/i.test(card), "none of the description's words");
+});
+
+test("line ends in Try it: a train runs into a stub siding and stops at its buffer, or out by end C, which has a pretend neighbour", () => {
+  const stub = madeModule([{ node: "complex" }, { node: "stop", line: 1 }]);
+  const sensorOf = (config) => new Map([...X.blocksOf(config)].map(([sensor, built]) => [built, sensor]));
+  const way = (config, positions, end = "A") => {
+    const r = X.trainRoute(config, { end, track: 1 }, (name) => positions[name] || "closed");
+    return plain({ ...r, blocks: r.blocks.map((b) => sensorOf(config).get(b)) });
+  };
+  assert.deepEqual(plain(X.trainStarts(stub)).map((s) => s.label), ["End A", "End B"], "no train comes in at a buffer stop");
+  const into = way(stub, { "Points 1": "thrown" });
+  assert.deepEqual([into.blocks, into.masts, into.exit, into.stop], [["Block 1 current", "Siding 1 current"], ["Signal 1 to B"], null, "dead"]);
+  const branch = madeModule([{ node: "complex" }, { node: "exit", line: 1 }]);
+  assert.deepEqual(plain(X.trainStarts(branch)).map((s) => s.label), ["End A", "End B", "End C"]);
+  assert.deepEqual(way(branch, { "Points 1": "thrown" }).exit, { end: "C", track: 1 });
+  assert.deepEqual(way(branch, { "Points 1": "thrown" }, "C").blocks, ["Siding 1 current", "Block 1 current"]);
+  const session = T.createSession(branch);
+  assert.deepEqual(plain(session.neighbours()).map((n) => n.end), ["A", "B", "C"]);
+  // Wire it has end C's Pair button and LED; a terminus has only end A's.
+  assert.deepEqual(plain(F.wireList(branch).filter((w) => w.kind === "end").map((w) => w.key)), ["end:A:pair", "end:A:led", "end:B:pair", "end:B:led", "end:C:pair", "end:C:led"]);
+  const terminus = madeModule([{ node: "cascade" }, { node: "stop" }]);
+  assert.deepEqual(plain(F.wireList(terminus).filter((w) => w.kind === "end").map((w) => w.key)), ["end:A:pair", "end:A:led"]);
+  // The module card: a line end is not an MSS board, and the ends are listed.
+  const card = ctx.EsphomeMrMssCard.cardHtml(branch, { date: "2026-11-29" });
+  assert.match(card, /<p>Its MSS boards and line ends, from end A to end B:<\/p>\n<ol><li>MSS board 1, Complex cascade<\/li><li>A line leaves the module by end C<\/li><\/ol>/);
+  assert.match(card, /<td>C<\/td><td>1<\/td>/);
+  assert.match(ctx.EsphomeMrMssCard.cardHtml(stub, { date: "2026-11-29" }), /<li>A line stops here, at a buffer stop<\/li>/);
 });
 
 if (!process.exitCode) console.log("\nAll MSS Try it tests passed.");

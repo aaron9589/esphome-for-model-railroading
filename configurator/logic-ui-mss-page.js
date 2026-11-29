@@ -163,6 +163,8 @@
     nextSignal: "Next signal",
     strapping: (pins) => `${pins} ${pins.includes(",") ? "are start-up pins" : "is a start-up pin"}: an LED on one can stop the board starting. Use WS2812B LEDs, or free a pin that is not a start-up pin.`,
     // Pair.
+    pairEnd: (name) => `This module has one end, ${name}: pair it with the module beside it.`,
+    pairEnds: (names, last) => `This module's ends are ${names} and ${last}: pair each with the module beside it.`,
     pairSteps: Object.freeze([
       "Press Pair on this module's end and on the end of the module beside it, within 30 seconds of each other. The board's web page has a Pair button for each end too.",
       "The end's LED goes steady when the two are paired and hearing each other.",
@@ -315,7 +317,8 @@
       out.push(item);
     }
     const ends = list(config?.logic?.mss?.ends);
-    for (const end of ["A", "B"]) {
+    // Every end the module has: A, B (when a line reaches it) and each own end.
+    for (const end of R().describe(row).ends.map((e) => e.name)) {
       const def = ends.find((e) => e?.name === end) || {};
       for (const which of ["pair", "led"]) {
         const pin = String(def[which === "pair" ? "pairPin" : "ledPin"] || "");
@@ -1174,6 +1177,8 @@
     else if (current === "wire") renderWire(panel, config, ctx);
     else if (current === "signals") renderSignals(panel, config, ctx);
     else if (current === "pair") {
+      const ends = row && !R().problems(row).length ? R().describe(row).ends.map((e) => e.name) : [];
+      if (ends.length) panel.append(el("p", "", ends.length === 1 ? TEXT.pairEnd(ends[0]) : TEXT.pairEnds(ends.slice(0, -1).join(", "), ends[ends.length - 1])));
       const ol = el("ol", "mss-pair");
       for (const words of TEXT.pairSteps) ol.append(el("li", "", words));
       panel.append(ol);

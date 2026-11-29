@@ -39,7 +39,7 @@
     intoNeighbour: (end) => `Carry on into the pretend neighbour at end ${end}`,
     way: (blocks) => `Its way through: ${blocks}.`,
     out: (end) => ` It leaves at ${end}.`,
-    dead: " It stops at a dead end.",
+    dead: " It stops at the buffer stop, where its line stops.",
     noRoute: " It stops at the points: they set no way on from here. Throw them first.",
     none: "none",
     run: "Run a train",
@@ -361,15 +361,15 @@
   }
 
   // A pretend neighbour's track: three blocks and their signals, drawn away from the joint.
-  function neighbourStrip(session, end, track, many, redraw) {
+  function neighbourStrip(session, end, track, many, redraw, left = end === "A") {
     const box = el("div", "mss-neighbour-track");
     box.append(el("p", "hint", `${TEXT.neighbourTrack(end, track.track, many)}: ${TEXT.neighbourRuns[track.direction]}.`));
     const w = 64;
     const gap = 30;
     const width = 3 * (w + gap) + 10;
     const drawing = svg("svg", { class: "mss-neighbour-strip", viewBox: `0 0 ${width} 64`, width, height: 64, role: "group" });
-    // End A's neighbour is on the left of the module, end B's on the right: its block 1 next to the joint.
-    const left = end === "A";
+    // End A's neighbour is on the left of the module, end B's on the right, an
+    // own end's on the side its line leaves by: its block 1 next to the joint.
     drawing.append(svg("line", { class: "mss-row-track", x1: 0, y1: 40, x2: width, y2: 40 }));
     drawing.append(svg("line", { class: "mss-neighbour-joint", x1: left ? width - 2 : 2, y1: 22, x2: left ? width - 2 : 2, y2: 58 }));
     track.blocks.forEach((block, i) => {
@@ -517,7 +517,8 @@
         moves.push(() => session.setBlock(block, true, { scan: true }));
         if (i > 0) moves.push(() => session.setBlock(path[i - 1], false, { scan: true }));
       });
-      moves.push(() => session.setBlock(path[path.length - 1], false, { scan: true }));
+      // At a buffer stop it stands in the last block (click it to clear it); otherwise it runs on out of the picture.
+      if (route.stop !== "dead") moves.push(() => session.setBlock(path[path.length - 1], false, { scan: true }));
       state.running = true;
       const next = () => {
         if (state.session !== session) return;
@@ -540,6 +541,7 @@
 
     // The pretend neighbours, one at each end.
     main.append(el("h4", "", TEXT.neighboursHeading), el("p", "hint", TEXT.neighboursHint));
+    const sides = new Map((P().layout(row)?.ends || []).map((e) => [e.name, e.side]));
     for (const n of session.neighbours()) {
       const box = el("div", "mss-neighbour");
       const f = ctx.field(TEXT.neighbourOn(n.end), n.on, (checked) => {
@@ -549,7 +551,7 @@
       }, { checkbox: true });
       f.querySelector("input")?.setAttribute("id", `logic-mss-try-neighbour-${n.end}`);
       box.append(f);
-      if (n.on) for (const t of n.tracks) box.append(neighbourStrip(session, n.end, t, n.tracks.length > 1, () => redraw()));
+      if (n.on) for (const t of n.tracks) box.append(neighbourStrip(session, n.end, t, n.tracks.length > 1, () => redraw(), sides.get(n.end) === "left"));
       main.append(box);
     }
     body.append(main);
