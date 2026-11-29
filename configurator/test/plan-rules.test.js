@@ -79,6 +79,25 @@ test("turnout and lamp rules: a field lock, a lock only its own buttons get past
   assert.ok(!L.panelTurnoutNames(config).has("PE"));
 });
 
+test("a crossover's command is refused while either half is panel-locked, so JMRI never moves the locked half (F1 review)", () => {
+  const config = board("scissors");
+  E.addPiece(config, { kind: "switch", name: "Local", at: [0, 0], pin: "GPIO13" });
+  E.addRule(config, { on: { turnout: "P2" }, kind: "ownButtonsWhile", when: { switch: "Local", is: "on" } });
+  assert.deepEqual(errors(config), []);
+  assert.deepEqual(plain(L.pairedTurnout(config, "P3")), { name: "P2", same: true });
+  const yaml = ctx.EsphomeMr.generateYaml(config);
+  // P3's throw script moves P2 too, so a command for P3 checks P2's panel lock.
+  const handler = (id) => yaml.slice(yaml.indexOf(`    id: ${id}\n    topic:`), yaml.indexOf("  - platform:", yaml.indexOf(`    id: ${id}\n    topic:`)));
+  for (const id of ["p3", "p2"]) {
+    const guards = handler(id).match(/lambda: 'return !.*'/g);
+    assert.equal(guards.length, 2, id);
+    for (const g of guards) assert.ok(g.includes("id(p2_panel_locked)"), `${id}: ${g}`);
+  }
+  // The other crossover is not touched.
+  assert.ok(!handler("p1").includes("panel_locked"));
+  assert.ok(!handler("p4").includes("panel_locked"));
+});
+
 test("a rule on nothing, the wrong rule for its thing, or a rule with nothing to read, is a problem in Behaviour and rules", () => {
   const config = board("gauntlet");
   E.addRule(config, { on: { mast: "Nowhere" }, kind: "stopWhile", when: { block: "Left", is: "occupied" } });

@@ -516,6 +516,7 @@
     function linkKind(end) {
       const link = end.link;
       if (link === "end") return "end";
+      if (/[+#]/.test(link)) return "empty"; // an MQTT wildcard would hear other boards
       const at = link.lastIndexOf("/");
       if (at <= 0 || at === link.length - 1 || link === `${me}/${end.name}`) return "empty";
       return "board";
@@ -590,6 +591,7 @@
     // An announcement, <board>/<end>/<tracks>. This board's own is ignored.
     function heardPairing(text, t) {
       const s = String(text);
+      if (/[+#]/.test(s)) return;
       const a = s.lastIndexOf("/");
       const b = a > 0 ? s.lastIndexOf("/", a - 1) : -1;
       if (b <= 0 || a - b < 2 || !/^\d{1,4}$/.test(s.slice(a + 1))) return;

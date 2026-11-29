@@ -146,6 +146,8 @@ class MrLogicComponent : public Component {
     std::string linked;  // the link the subscriptions are for
     std::vector<Listen> listens;
     bool link_sent{false};  // this board's own Link has gone out since the broker connected
+    bool link_echoed{false};  // and has come back from the broker
+    uint32_t link_sent_ms{0};  // when it first went out since the broker connected
     uint8_t mode{0};        // LED pattern, from the engine's end state
     bool led_on{false};
     uint32_t refused_until{0};
