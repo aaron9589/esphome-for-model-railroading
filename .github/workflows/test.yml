@@ -1,0 +1,31 @@
+name: Tests
+
+# The configurator's tests, on every PR into main and push to it. Pages still
+# deploys on its own (pages.yml); feature/logic brings the gate that deploys
+# only after these pass.
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  configurator:
+    name: Configurator tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: npm test
+        working-directory: configurator
+        run: npm test

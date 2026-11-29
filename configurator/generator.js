@@ -1721,6 +1721,11 @@ function generateYaml(config) {
     lines.push("  reboot_timeout: 0s");
     if (blocks.length || points.length) {
       lines.push("  on_connect:");
+      // ESPHome (2026.11 on the bench) runs on_connect before the client
+      // counts as connected, and drops every publish made before then. Wait.
+      lines.push("    - wait_until:");
+      lines.push("        condition: mqtt.connected");
+      lines.push("        timeout: 5s");
       for (const block of blocks) {
         lines.push("    - mqtt.publish:");
         lines.push(`        topic: ${yamlQuote(block.topic)}`);

@@ -286,6 +286,9 @@ test("a locked turnout reports its lock as a JMRI sensor", () => {
   // On connect, and after both LOCKED and UNLOCKED.
   const connect = yaml.slice(yaml.indexOf("  on_connect:"), yaml.indexOf("\nbutton:"));
   assert.match(connect, report);
+  // ESPHome runs on_connect before the client counts as connected and drops
+  // what is published before then, so it waits first (found on the bench).
+  assert.match(connect, /^  on_connect:\n    - wait_until:\n        condition: mqtt\.connected\n        timeout: 5s\n    - mqtt\.publish:/);
   const lock = yaml.slice(yaml.indexOf("id: kiama_up_loop_lock\n"));
   assert.match(lock.slice(0, lock.indexOf("state: 'UNLOCKED'")), report);
   assert.match(lock.slice(lock.indexOf("state: 'UNLOCKED'")), report);
