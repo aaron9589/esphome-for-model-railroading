@@ -130,6 +130,8 @@ test("the Owner check: this board's MAC, retained, and a clash after our own cam
   // The board that sees a clash sends its own MAC again, once, so both see it.
   assert.match(yaml, new RegExp(`if \\(!id\\(board_owner_answered\\)\\) \\{\\n {12}id\\(board_owner_answered\\) = true;\\n {12}id\\(mqtt_server\\).publish\\("${owner}", mine, 2, true\\);`));
   assert.match(yaml, /  - id: board_owner_heard\n    type: bool\n    restore_value: false\n/);
+  // Our answer to a clash comes back too: it must not put the page back to OK (F2, on the bench).
+  assert.match(yaml, /if \(!id\(board_owner_answered\)\) id\(board_name_check\).publish_state\("OK"\);/);
   assert.match(yaml, new RegExp(`  - platform: mqtt_subscribe\\n    id: board_owner\\n    internal: true\\n    topic: ${owner}\\n`));
   assert.match(yaml, /if \(x.empty\(\) \|\| !id\(board_owner_heard\)\) return;\n {10}ESP_LOGE\("board", "Another board called %s is on the broker \(MAC %s\). Give one of them a new suffix.", "sensor-board", x.c_str\(\)\);/);
   assert.match(yaml, /id\(mqtt_server\).publish\("trains\/track\/board\/sensor-board\/Problem", std::string\("Clash"\), 0, false\);/);

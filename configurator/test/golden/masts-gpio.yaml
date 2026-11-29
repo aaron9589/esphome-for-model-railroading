@@ -65,6 +65,9 @@ mqtt:
   topic_prefix: null
   reboot_timeout: 0s
   on_connect:
+    - wait_until:
+        condition: mqtt.connected
+        timeout: 5s
     - mqtt.publish:
         topic: "trains/track/sensor/Platform 1"
         payload: !lambda |-
