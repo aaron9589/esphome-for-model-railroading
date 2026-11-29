@@ -81,7 +81,7 @@ The Sensors, Turnouts and Signal Masts pages keep their full settings and list w
 
 ## Blocks and signals
 
-- A **block break** is where one block stops and the next starts. A break can have a boundary sensor, which then holds both blocks.
+- A **block break** is where one block stops and the next starts. A break can have a boundary sensor, which then holds both blocks. Once each of its sensors is set up (on the Sensors page with a pin, or another board's), the break is drawn in violet.
 - A **block** is the track between breaks and drawing ends: a name, a topic, its sensors. It publishes to JMRI like a sensor.
 - A block with no sensor is **not detected**: drawn dashed, and nothing can be proved about it.
 - A block can include a sensor on a linked board, but not a linked board's block, so two boards can never hold each other occupied.
@@ -236,7 +236,7 @@ The drawing already keeps signals at Stop while a turnout is set against them, s
 
 ## Try it
 
-The same drawing, live. Click a block to put a train in or take it out, a turnout to throw it, a button to press it, a switch to flip it, a controlled signal to ask for or cancel its route (as its button, or CATS, would), the Auto/Manual switch to flip it. **Run a train** from an end. Taken track is shaded, a set route is green, locked turnouts show a lock. A list says what happened, and the panel says why the selected signal shows what it does. Time runs in real time, as on the board, with Pause and Start again (decided 2026-11-28: no Step or Skip ahead).
+The same drawing, live. Click a block to put a train in or take it out, a turnout to throw it, a button to press it, a switch to flip it, a controlled signal to ask for or cancel its route (as its button, or CATS, would), the Auto/Manual switch to flip it. **Run a train** from an end. Taken track is shaded, a set route is green, locked turnouts show a lock. A block's own sensor and a break's sensor are told apart: clicking a violet break is a train over its sensor, which holds both blocks beside it, and a block held only by a break's sensor is drawn dashed. Run a train crosses such a break in four steps (its sensor sees the front, the next block's own sensor sees the train, the block behind's own sensor no longer does, the tail passes the break), saying what each sensor sees, so the block behind stays occupied until the tail has passed; with no sensor at the break it reads clear as soon as its own sensor does. A list says what happened, and the panel says why the selected signal shows what it does. Time runs in real time, as on the board, with Pause and Start again (decided 2026-11-28: no Step or Skip ahead).
 
 ## Download
 

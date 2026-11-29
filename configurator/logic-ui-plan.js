@@ -84,7 +84,7 @@
     removeBreak: "Remove the block break",
     removeBreakNote: "Removing it also removes its signals and joins the two blocks.",
     breakSensors: "Sensors at this break",
-    breakSensorsHint: "A sensor at a boundary holds the blocks on both sides.",
+    breakSensorsHint: "A sensor at a boundary holds the blocks on both sides. Once each sensor here is on the Sensors page with a pin, the break is drawn in violet.",
     signal: (way) => `Signal for trains heading ${way}`,
     noSignal: "No signal",
     signalHint: "A signal stands at a block break. Picking one adds the break.",
@@ -200,6 +200,30 @@
     return [dx / size, dy / size];
   }
 
+  // A sensor is set up when it is on the Sensors page with a pin (an ESP pin,
+  // or an expander and its pin), or is another board's sensor.
+  function sensorReady(config, member) {
+    if (isObject(member)) return !!member.board && member.sensor !== undefined;
+    const sensor = list(config?.blocks).find((b) => isObject(b) && b.name === member);
+    if (!sensor) return false;
+    return sensor.expander ? Number.isInteger(sensor.pin) : !!String(sensor.gpio ?? "").trim();
+  }
+
+  /**
+   * The block breaks with sensors: [{ at, sensors, blocks, ready }]. `blocks`
+   * are the named blocks on each side, which the sensors hold occupied;
+   * `ready` when every sensor is set up (sensorReady).
+   */
+  function breakSensors(config) {
+    const out = [];
+    for (const brk of list(config?.logic?.plan?.breaks).filter((b) => isObject(b) && Array.isArray(b.at) && list(b.sensors).length)) {
+      const sensors = list(brk.sensors).filter((m) => typeof m === "string" || isObject(m));
+      const blocks = E().neighbours(config, brk.at).map((other) => E().blockAt(config, brk.at, other)?.name).filter(Boolean);
+      out.push({ at: brk.at, sensors, blocks: [...new Set(blocks)], ready: sensors.length > 0 && sensors.every((m) => sensorReady(config, m)) });
+    }
+    return out;
+  }
+
   /**
    * The picture, in grid units: { view: { x, y, w, h }, pieces, blocks, breaks,
    * signals, points, ends, arrows }.
@@ -267,11 +291,12 @@
 
     const breaks = [];
     const signals = [];
+    const ready = new Set(breakSensors(config).filter((b) => b.ready).map((b) => key(b.at)));
     for (const brk of list(plan?.breaks).filter((b) => isObject(b) && Array.isArray(b.at))) {
       const next = E().neighbours(config, brk.at);
       if (!next.length) continue;
       const along = toward(brk.at, next[0]);
-      breaks.push({ at: brk.at, across: [-along[1], along[0]] });
+      breaks.push({ at: brk.at, across: [-along[1], along[0]], sensed: ready.has(key(brk.at)) });
       for (const signal of list(brk.signals).filter((s) => isObject(s) && Array.isArray(s.facing))) {
         const way = toward(brk.at, signal.facing);
         // On the train's left.
@@ -420,7 +445,9 @@
     }
     for (const brk of shape.breaks) {
       const [dx, dy] = brk.across;
-      drawing.append(line([brk.at[0] - dx * 0.25, brk.at[1] - dy * 0.25], [brk.at[0] + dx * 0.25, brk.at[1] + dy * 0.25], "plan-break"));
+      // A break whose sensor is set up: violet, and a little longer.
+      const reach = brk.sensed ? 0.34 : 0.25;
+      drawing.append(line([brk.at[0] - dx * reach, brk.at[1] - dy * reach], [brk.at[0] + dx * reach, brk.at[1] + dy * reach], `plan-break${brk.sensed ? " is-sensed" : ""}`));
     }
     for (const block of shape.blocks) {
       const [x, y] = [px(block.label[0]), px(block.label[1])];
@@ -1433,7 +1460,7 @@
     }
   }
 
-  global.EsphomeMrLogicUiPlan = { TEXT, PART, CELL, layout, pick, marks, drawPicture };
+  global.EsphomeMrLogicUiPlan = { TEXT, PART, CELL, layout, pick, marks, drawPicture, breakSensors };
 
   if (global.EsphomeMrLogicUi) {
     global.EsphomeMrLogicUi.registerPart({ id: PART, order: 33, modes: ["field"], text: TEXT, render: renderPlan });
