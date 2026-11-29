@@ -1040,6 +1040,7 @@ In `configurator/test/`, run through `configurator/package.json`:
   - a turnout lock that lets only its own buttons through is not the field lock, and goes when logic is switched off
   - a condition held for a time: has shown Stop for counts from the scan the mast is read as Stop, and a break starts it again
   - a moment within a time: a button pressed in the last few seconds holds from its press, counts while it is held down, and a second press starts it again
+  - a rule's hold: while it applies its signal shows Stop and its routes are not set; a route already set is dropped, and in Auto set again once the hold lets go, in Manual not
 - **Fail safe:**
   - the start-up scan with a train in the section (held, PASSED, releases after the delay), and with all clear
   - a toggle switch's boot move waits for the start-up scan, so a turnout under a train stays put

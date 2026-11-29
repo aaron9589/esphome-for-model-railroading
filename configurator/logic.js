@@ -814,6 +814,10 @@
     const blockOccupiedOrWent = (res) => (res.def.blocks || []).some((b) => occupied(b) || went(b, true));
     const blocksClear = (res) => (res.def.blocks || []).every((b) => !occupied(b));
     const mastHeld = (rule) => rule.then.mast !== undefined && holds.get(rule.then.mast) === true;
+    // Rule 40: masts a rule holds this scan (`then.hold`), worked out after
+    // every rule's trigger. Held as JMRI holds them, while the rule applies.
+    let ruleHeld = new Set();
+    const heldByRule = (rule) => rule.then.mast !== undefined && ruleHeld.has(rule.then.mast);
     const isActive = (rule) => (rule.resource ? rule.phase === "active" : rule.trueNow && rule.checksNow);
     const locksHeld = (rule) => (rule.resource ? rule.phase !== "idle" : rule.trueNow && rule.checksNow);
 
@@ -1005,6 +1009,7 @@
         }
       }
       for (const rule of rules) evalTrigger(rule, ctx);
+      ruleHeld = new Set(rules.filter((rule) => rule.then.hold !== undefined && !rule.resource && isActive(rule)).map((rule) => rule.then.hold));
       settleAsks();
       for (const rule of rules) {
         if (!rule.resources.length || rule.phase === "idle") continue;
@@ -1031,6 +1036,12 @@
           if (!cancel && mastHeld(rule)) {
             cancel = true;
             if (rule.ask) rule.ask.request = true;
+          }
+          // Rule 40: held by a rule, back to waiting too; a request tried once
+          // (Manual) is set when asked or not at all, so it is dropped.
+          if (!cancel && heldByRule(rule)) {
+            cancel = true;
+            if (rule.ask && !tryOnce(rule.def.tryOnce)) rule.ask.request = true;
           }
           if (cancel) {
             // Each resource: held while approach locking holds it, or freed now.
@@ -1071,7 +1082,7 @@
       // of its resources at once or none of them, and each resource it waits
       // for is kept from the rules that started waiting after it. A request
       // shared by several rules is used up by the first granted.
-      const asking = rules.filter((r) => r.resources.length && r.phase === "idle" && r.trueNow && r.checksNow && !mastHeld(r));
+      const asking = rules.filter((r) => r.resources.length && r.phase === "idle" && r.trueNow && r.checksNow && !mastHeld(r) && !heldByRule(r));
       asking.sort((a, b) => a.trig.since - b.trig.since || a.index - b.index);
       const claimed = new Set();
       const granted = new Map(); // resource -> rule
@@ -1125,7 +1136,7 @@
           // Fail safe: an aspect the mast does not have is its stop aspect.
           answers.push(winner && tagOf(def, winner.then.aspect) ? winner.then.aspect : stop);
         }
-        if (holds.get(m) || forceStop.has(m)) answers.push(stop);
+        if (holds.get(m) || forceStop.has(m) || ruleHeld.has(m)) answers.push(stop);
         let pick = answers[0] ?? stop;
         for (const a of answers) if (TAGS.indexOf(tagOf(def, a)) < TAGS.indexOf(tagOf(def, pick))) pick = a;
         if (def.approachLight !== undefined && !occupied(def.approachLight)) pick = "dark";

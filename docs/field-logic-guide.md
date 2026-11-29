@@ -227,7 +227,7 @@ A dotted line on the drawing joins the signal to what its rule reads.
 
 A rule can only hold a signal back. With this one, Left Bridge still needs its route set over the bridge, **and** the button pressed in the last 30 seconds.
 
-A rule that keeps a signal at Stop also keeps its route from being set, so nothing is taken or locked for a signal that could not clear. A train arriving at Left in Auto asks for the route, and the board waits: the bridge stays free and the turnouts stay unlocked until **Left Bridge go** is pressed. Then the route is set and the signal clears together. In Manual, asking while the rule holds the signal does nothing; ask again once it allows it. *No better than Approach while* does not stop the route, since the signal can still clear to Approach.
+A rule that keeps a signal at Stop also keeps its route from being set, so nothing is taken or locked for a signal that could not clear. A train arriving at Left in Auto asks for the route, and the board waits: the bridge stays free and the turnouts stay unlocked until **Left Bridge go** is pressed. Then the route is set and the signal clears together. If the train hasn't gone within the 30 seconds, the rule holds the signal again, as CATS would: Left Bridge goes back to Stop and the route is dropped, so the bridge is free for a train from the other side. In Auto the request waits for the next press of **Left Bridge go**. In Manual, asking while the rule holds the signal does nothing; ask again once it allows it. *No better than Approach while* does not stop the route, since the signal can still clear to Approach.
 
 **Your own rules.** Use **Add a rule** under any signal, turnout or lamp:
 
@@ -235,7 +235,7 @@ A rule that keeps a signal at Stop also keeps its route from being set, so nothi
 2. Under **It applies when**, pick *all of its conditions are true* or *any one of its conditions is true*. Take care with *all*: each condition you add makes the rule apply less often, since all of them must be true at once.
 3. Pick what it reads under **Condition 1**: a block, turnout, signal, switch, MQTT topic or button, and what it must be. **Add a condition** adds another. A [linked board](#reading-another-boards-sensors)'s blocks, sensors, turnouts and signals are offered too, grouped under its name (*Signals on kiama-south-p3q8w5*): while that board can't be heard, they read the safe way, occupied or at Stop.
 
-A line under the form says what the rule means as it stands, such as *Signal 1 is held at Stop only while all three are true at once. While it is held, the board doesn't set or lock a route for it.* Read it before you save.
+A line under the form says what the rule means as it stands, such as *Signal 1 is held at Stop only while all three are true at once. While it is held, the board doesn't set or lock a route for it, and drops one already set.* Read it before you save.
 
 4. Click **Save the rule**. It reads back as a sentence, with what it means under it.
 
@@ -318,9 +318,9 @@ Once nothing else is wrong, the page also runs a **checker**. It tries the drawi
 
 ### The Logic version
 
-1. Click **Next: download**, or open the **Download** page. With Field Logic, the first card is **Logic version**, with a short code such as `1c4e6ea0`. Under it are **Download summary** and **Warnings about the logic**.
+1. Click **Next: download**, or open the **Download** page. With Field Logic, the first card is **Logic version**, with a short code such as `e7500eff`. Under it are **Download summary** and **Warnings about the logic**.
 
-![The Logic version card on the Download page: the code 1c4e6ea0, the Download summary button, and Warnings about the logic saying No warnings about the logic.](img/field-logic/14-logic-version.png)
+![The Logic version card on the Download page: the code e7500eff, the Download summary button, and Warnings about the logic saying No warnings about the logic.](img/field-logic/14-logic-version.png)
 
 Your code may be different: it is worked out from your drawing and rules, and changes whenever they do. After you flash, the board shows the same code on its web page (**Logic version**). If they differ, the board is running an older file: flash again.
 

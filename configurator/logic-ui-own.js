@@ -54,8 +54,8 @@
       // A rule that reads a linked board's items.
       remote: "While a linked board can't be heard, its blocks read occupied, its signals at Stop and its turnouts in neither position.",
       routes: Object.freeze({
-        stopWhile: "While it is held, the board doesn't set or lock a route for it.",
-        stopUnless: "Until then, the board doesn't set or lock a route for it.",
+        stopWhile: "While it is held, the board doesn't set or lock a route for it, and drops one already set.",
+        stopUnless: "Until then, the board doesn't set or lock a route for it, and drops one already set.",
         approachWhile: "Its route is still set, since it can still clear to Approach.",
       }),
     }),

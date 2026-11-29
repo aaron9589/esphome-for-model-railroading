@@ -209,6 +209,8 @@ These rule numbers follow on from the plant ends' (23-29) below.
 
 38. **Within a time.** A condition with `within` keeps, at the same point of each scan as rule 34, the last scan *s* at which its moment happened or its state held (a press inside one scan counts, by its latch). It is true while (*n* − *s*) × 100 ms < `within`, and false before it ever happened.
 
+40. **A rule's hold** (decided 2026-11-29, on the bench: a *Keep at Stop* rule holds its signal as CATS would). A plain rule with `"then": { "hold": M }` holds mast M in each scan in which it is active, worked out after every rule's trigger (step 6.2). While held, M shows its stop aspect, as with a hold from JMRI (rule 15): a reserving rule that sets M is not granted, and an ACTIVE one is cancelled (rule 10, so approach locking still holds what it must). Its request is kept, so it is granted again once the hold lets go, unless it was tried once (rule 39: `tryOnce` true, or its `if` holding, at that scan), when it is dropped. Unlike JMRI's hold, it lasts only while the rule is active, and a manual release does not clear it.
+
 ## Plant ends
 
 23. **Ends work with logic on or off (decided:** an end is detection and a link, like a [block](../../../docs/field-logic-spec.md#blocks), which does not depend on the switch**).** Every scan, after everything above and after the edges for the next scan's moments are taken: the pairing decisions (rule 28), each end's state (rule 26), then its offers (rule 27), published on change (rule 29). So a link set in scan *n* is read from scan *n* + 1.
@@ -315,6 +317,7 @@ Built items have the builder's names: a block is `<track> block <n>`, where a tr
 | Plant ends: two paired ends cannot hold each other occupied | `ends-no-echo` |
 | Plant ends: an empty, unheard or disagreeing link; `end` | `ends-links` |
 | Plant ends: a link or announcement with an MQTT wildcard | `ends-wildcard-link` |
+| A rule's hold | `rules-rule-hold`, `rules-rule-hold-manual` |
 | Plant ends: track numbering at a joint, with one board turned round | `ends-three-boards-turned` |
 | Plant ends: changing a link changes no rule and not the version code | `ends-link-change` |
 | Plant ends: pairing | `pairing-two-ends`, `pairing-third-end`, `pairing-track-mismatch`, `pairing-expires` |

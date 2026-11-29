@@ -166,6 +166,7 @@ struct Rule {
   uint32_t approach_ms = 0;
   uint16_t lamp = NONE;  // a lamp it lights (rule 36), in Table::lamps
   uint8_t light = 0;  // 1 on, 2 flash
+  uint16_t hold = NONE;  // rule 40: a declared mast it holds while it applies
 };
 
 // A range in Table::block_refs.
@@ -424,6 +425,7 @@ class Engine {
   std::vector<bool> field_;  // per mast: some rule sets it
   std::vector<Latch> sensors_, buttons_, switches_;
   std::vector<bool> panel_locks_;  // rule 37
+  std::vector<bool> rule_held_;  // rule 40: per mast, held by a rule this scan
   std::vector<uint8_t> lamps_shown_;  // rule 36: 0 off, 1 on, 2 flash
   std::vector<uint16_t> held_;  // rule 34: leaf conditions with a for
   std::vector<int64_t> held_since_;  // per node: the scan its run began, -1 none
@@ -494,6 +496,7 @@ class Engine {
   bool block_occupied_or_went(uint16_t i);
   bool blocks_clear(uint16_t i);
   bool mast_held(uint16_t r) const;
+  bool held_by_rule(uint16_t r) const;  // rule 40
   bool is_active(uint16_t r) const;
   bool locks_held(uint16_t r) const;
   const char *resource_state(uint16_t i) const;

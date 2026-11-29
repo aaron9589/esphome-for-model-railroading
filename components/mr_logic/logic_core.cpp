@@ -120,6 +120,7 @@ Engine::Engine(const Table &table, const Start &start) : t_(table) {
   display_.assign(masts, SHOWS_NOTHING);
   prev_out_.assign(masts, SHOWS_NOTHING);
   holds_.assign(masts, false);
+  rule_held_.assign(masts, false);
   last_held_.assign(masts, -1);
   hold_went_.assign(masts, 0);
   for (size_t m = 0; m < masts; m++) {
@@ -254,7 +255,7 @@ size_t Engine::bytes() const {
   for (const auto &e : ends_)
     n += e.who.capacity() + e.link.capacity() + e.their_link.capacity() + e.published_link.capacity() + 4 * e.block.capacity();
   // vector<bool> packs bits.
-  n += (field_.size() + remote_locks_.size() * 3 + prev_block_.size() + holds_.size()) / 8 + 6 * 16;
+  n += (field_.size() + remote_locks_.size() * 3 + prev_block_.size() + holds_.size() + rule_held_.size()) / 8 + 6 * 16;
   return n;
 }
 
@@ -984,6 +985,11 @@ bool Engine::mast_held(uint16_t r) const {
   return m != NONE && holds_[m];
 }
 
+bool Engine::held_by_rule(uint16_t r) const {
+  uint16_t m = t_.rules[r].mast;
+  return m != NONE && rule_held_[m];
+}
+
 bool Engine::is_active(uint16_t r) const {
   return t_.rules[r].res_count > 0 ? rules_[r].phase == ACTIVE : (rules_[r].true_now && rules_[r].checks_now);
 }
@@ -1219,6 +1225,12 @@ ScanOut Engine::scan() {
     }
   }
   for (size_t ri = 0; ri < t_.rules.size(); ri++) eval_trigger(static_cast<uint16_t>(ri), ctx);
+  // Rule 40: masts a rule holds this scan, worked out after every trigger.
+  std::fill(rule_held_.begin(), rule_held_.end(), false);
+  for (size_t ri = 0; ri < t_.rules.size(); ri++) {
+    const Rule &rule = t_.rules[ri];
+    if (rule.hold != NONE && rule.res_count == 0 && is_active(static_cast<uint16_t>(ri))) rule_held_[rule.hold] = true;
+  }
   settle_asks();
   for (size_t ri = 0; ri < t_.rules.size(); ri++) {
     const uint16_t r = static_cast<uint16_t>(ri);
@@ -1255,6 +1267,12 @@ ScanOut Engine::scan() {
       if (!cancel && mast_held(r)) {
         cancel = true;
         if (rs.ask != NONE) asks_[rs.ask].request = true;
+      }
+      // Rule 40: held by a rule, back to waiting too; a request tried once
+      // (Manual) is set when asked or not at all, so it is dropped.
+      if (!cancel && held_by_rule(r)) {
+        cancel = true;
+        if (rs.ask != NONE && !(rule.try_once && (rule.try_if == NONE || condition(rule.try_if)))) asks_[rs.ask].request = true;
       }
       if (cancel) {
         // Each resource: held while approach locking holds it, or freed now.
@@ -1315,7 +1333,7 @@ ScanOut Engine::scan() {
   for (size_t ri = 0; ri < t_.rules.size(); ri++) {
     const uint16_t r = static_cast<uint16_t>(ri);
     const RuleState &rs = rules_[r];
-    if (t_.rules[r].res_count > 0 && rs.phase == IDLE && rs.true_now && rs.checks_now && !mast_held(r)) asking.push_back(r);
+    if (t_.rules[r].res_count > 0 && rs.phase == IDLE && rs.true_now && rs.checks_now && !mast_held(r) && !held_by_rule(r)) asking.push_back(r);
   }
   std::stable_sort(asking.begin(), asking.end(), [this](uint16_t a, uint16_t b) { return rules_[a].trig.since < rules_[b].trig.since; });
   std::vector<bool> claimed(t_.resources.size(), false);
@@ -1399,7 +1417,7 @@ ScanOut Engine::scan() {
       if (winner == -100 && is_active(static_cast<uint16_t>(ri))) winner = aspect_tag(def, rule.aspect) != TAG_NONE ? rule.aspect : stop;
     }
     close_layer();
-    if (holds_[mi] || force_stop[mi]) consider(stop);
+    if (holds_[mi] || force_stop[mi] || rule_held_[mi]) consider(stop);
     if (pick == -100) pick = stop;
     if (def.approach_light != NONE) {
       const BlockRef &ref = t_.block_refs[def.approach_light];

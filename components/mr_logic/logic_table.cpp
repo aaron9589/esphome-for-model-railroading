@@ -227,6 +227,7 @@ struct RawRule {
   std::vector<std::pair<uint16_t, uint16_t>> locks;  // turnout, the resource it is held with (NONE: the rule)
   std::vector<uint8_t> lock_own;  // per lock: a panel lock (rule 37)
   uint16_t lamp = NONE;  // a name (rule 36)
+  uint16_t hold = NONE;  // a name (rule 40)
   uint8_t light = 1;
   std::vector<std::pair<uint16_t, std::vector<uint16_t>>> next;  // resource, the blocks after it
   uint16_t approach_block = NONE;  // a name
@@ -640,6 +641,8 @@ class Compiler {
             read_locks(&raw);
           else if (k == "lamp")
             raw.lamp = read_name();
+          else if (k == "hold")
+            raw.hold = read_name();
           else if (k == "light")
             raw.light = r_.text() == "flash" ? 2 : 1;
           else if (k == "next" && r_.peek() == '{') {
@@ -1085,6 +1088,7 @@ class Compiler {
       Rule &rule = t_.rules[i];
       const RawRule &raw = raw_rules_[i];
       rule.mast = raw.mast == NONE ? NONE : mast_index(raw.mast);
+      rule.hold = raw.hold == NONE ? NONE : mast_index(raw.hold);
       if (rule.mast != NONE && raw.aspect != NONE) {
         const Mast &m = t_.masts[rule.mast];
         for (uint16_t a = 0; a < m.aspect_count; a++)
