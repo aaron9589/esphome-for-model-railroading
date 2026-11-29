@@ -1,4 +1,6 @@
-# Logic — Implementation Plan (draft)
+# Logic — Implementation Plan
+
+Status (2026-11-29): everything in this plan is built and merged into `feature/logic`. What is left (sign-off, hardware, read-throughs, the merge) is in [Finishing](#finishing). The tables below keep each work item as it was planned; where the code went in the end is in `AGENTS.md`'s repo map.
 
 Builds what [field-logic-spec.md](field-logic-spec.md) (the logic engine and Field Logic) and [mss-emulation-spec.md](mss-emulation-spec.md) (MSS Logic) describe. The specs say *what*; this says *in what order, where in the code, and how we know each step is done*. Sizes are rough person-days for one developer working with agents.
 
@@ -29,15 +31,15 @@ Builds what [field-logic-spec.md](field-logic-spec.md) (the logic engine and Fie
 | `configurator/logic-checker.js` | Cycle check and state exploration over the engine | new |
 | `configurator/logic-yaml.js` | Logic parts of the YAML and JMRI XML: rule table, version code, blocks, shared publishes, plant ends, logic hooks on expanders | new |
 | `configurator/mss-builder.js` | MSS description → built items (pure, deterministic) | new |
-| `configurator/logic-ui.js` | The Logic page: mode, parts, rule cards, starters, layers view, control table, MSS steps | new |
-| `configurator/logic-sim.js` | Try it: input panel, strip diagram, Run a train, pretend neighbours, multi-board wiring | new |
+| `configurator/logic-ui.js`, `logic-ui-*.js` | The Logic page: mode and settings in `logic-ui.js`, then one file per part (built in the end as the track plan page, `logic-ui-field.js` and `logic-ui-plan.js`, and the MSS page, `logic-ui-mss-*.js`) | new |
+| `configurator/logic-try.js` | Try it's core (built under this name, not `logic-sim.js`): inputs, step, Run a train, pretend neighbours, multi-board wiring; drawn by `logic-ui-plan-try.js` and `logic-ui-mss-try.js` | new |
 | `configurator/generator.js` | `CATS_ASPECTS` tags and diverging list, board name suffix, expanders, the turnout-lock emitters, the two calls into `logic-yaml.js`, logic keys in `normalizeConfig` and the config blob | changed |
 | `configurator/app.js`, `index.html`, `styles.css` | Logic nav entry and section, Expanders on Sensors, name suffix on Board, rename and delete integrity | changed |
 | `configurator/test/cases/*.json` | Shared engine cases: inputs in, expected outputs scan by scan. Multi-board cases wire several boards by their plant ends | new |
 | `configurator/test/golden/` | Today's YAML and JMRI XML for every fixture | new |
 | `configurator/test/*.test.js` | Generator, engine, checker, starters, builder and UI-label tests, each loading its modules into the `vm` context | new and changed |
-| `components/mr_logic/` | ESPHome external component: `__init__.py` (schema, codegen), the ESPHome adapter, and `core/` (plain C++17, no ESPHome includes) | new |
-| `engine-tests/` | CMake project that builds `core/` and replays `configurator/test/cases/*.json` | new |
+| `components/mr_logic/` | ESPHome external component: `__init__.py` (schema, codegen), the ESPHome adapter, and the core `logic_core.{h,cpp}` (plain C++17, no ESPHome includes) beside it, since ESPHome copies only a component's top-level sources | new |
+| `engine-tests/` | CMake project that builds the core and replays `configurator/test/cases/*.json` | new |
 | `.github/workflows/test.yml` | `npm test`; JMRI XML against `layout-4-19-2.xsd` with `xmllint`; later the CMake tests and an `esphome compile` | new |
 | `.github/workflows/pages.yml` | Deploys only after `test.yml` passes | changed |
 | `docs/field-logic-guide.md`, `docs/mss-logic-guide.md` | The guides, grown release by release | new |
@@ -183,18 +185,36 @@ MSS Logic rebuilt around the standard MSS nodes ([spec](mss-patterns-spec.md)), 
 | 5.2 | **Newcomer read-through** of both guides on a fresh machine (the Field Logic guide after TP 10); fixes fed back into the page hints and guides | Human, Sonnet | Questions answered in the page, not in chat |
 | 5.3 | **Merge to `main`**: tag `logic-v1.0.0`, set `LOGIC_COMPONENT_REF`, merge `main` in a final time, one PR from `feature/logic` into `main`, then check the live configurator after the Pages deploy | Human, Sonnet | The live page offers the Logic page, and a board downloaded from it builds |
 
+## Finishing
+
+Set up on 2026-11-29, when everything was built and merged into `feature/logic` (no open PRs; every work branch merged and deleted). What is left is sign-off, hardware and the merge, so the open issues of R0-R5 and the track plan were moved into six milestones, in the order they are done. The R0-R5, *Track plan* and *MSS patterns* milestones are closed; their issues keep their work-item numbers.
+
+| Milestone | Issues | Needs | Done when |
+|---|---|---|---|
+| **F1 · Desk sign-off** | #126 (the panel lock, README rule 37), #137 (the checker on drawn plans: the route check for parts too big to explore, head-on meetings at an end not counted), #147 (the Auto/Manual switch and holds as checker inputs) | A reviewer, no hardware | Each fail-safe review signed off on its issue. #53's review (pairing, the disagreeing-link check) is done here too, though it closes in F4 |
+| **F2 · Bench: one board** | #26 (Spike A on the ESP32: scan time, loop jitter while MQTT connects, free heap with about 40 `mqtt_subscribe`, boot order), #27 (Spike B: resubscribe after a broker restart, a retained flood, an expander unplugged, the captive portal, the Owner clash, a Release at connect), #41 (the gauntlet on hardware) | One ESP32, a detector, a servo, a mast, Mosquitto | Spike A's numbers are in the spec's *The component (Spike A)*; Spike B's items confirmed or the spec corrected; the Field Logic guide's gauntlet works on the bench. Tag `logic-v0.9.0` first and build the board from it |
+| **F3 · Layout: JMRI and CATS** | #28 (Spike C: the Release turnout, the switch lights' echo, CATS Hold Only, the Logic box XML), #50 (routes on a drawn plan: Auto and Manual, a signal button, a CATS hold) | A test track, JMRI, CATS | A drawn passing siding runs on track in Auto and in Manual, and CATS holds and releases its signals |
+| **F4 · Boards together** | #53 (two boards pair), #56 (three MSS modules, the middle one turned round, paired by buttons; a board's power pulled; meet Wi-Fi through the captive portal), #63 (West and East from the MSS guide paired, a CATS hold on a Complex cascade's signal) | Two or three boards | Paired boards behave as one; a lost board puts the joint to Stop |
+| **F5 · Read-throughs** | #128 (the Field Logic guide), #64 (the MSS guide), then #66 (a newcomer on a fresh machine) | A newcomer | Each guide is followed to working signals, and their questions are answered on the page or in the guide. #128 and #64 can run beside F2-F4; #66 waits for them, since hardware can still change the guides |
+| **F6 · Release** | #67 | The owner | `logic-v1.0.0` tagged on `feature/logic`, `LOGIC_COMPONENT_REF` set to it, one PR into `main`, the live page checked and a board downloaded from it built. The weekly compile against the latest ESPHome (`component.yml`'s schedule) starts then: GitHub runs schedules only on the default branch, so it has not run before |
+
+F1 can start at once. F2, F3 and F4 each build on the last.
+
+**After v1** (not in these milestones): #165 (IR beam sensors), #118 (Tortoise switch machines), and the track plan spec's open questions (signals not on the drawing, zoom and pan, Auto/Manual for part of a board, fleeting, entrance-exit).
+
 ## Milestones on the branch
 
 What each release has on `feature/logic` that differs from the specs' end state. None of it reaches users until the final merge, but testers use each milestone:
 
 - **Release 1** offers Field Logic with Share, Linked boards (sensors and turnouts) and Blocks only. It generates no component, no switch and no rules, and hides Starts on and the Try it step. A board saved in Release 1 gains the component and switch when downloaded again after Release 2.
 - **Releases 1–2** have no plant ends; Release 3 adds them.
-- **What is left before Release 5** (2026-11-29): the fail-safe sign-offs (#53, #126, #137, #147), hardware acceptance (#26-#28, #41, #50, #56, #63), the guides' read-throughs (#64, #128, #66), then the merge (#67). **Releases 1–3** have no MSS Logic in the mode list.
+- **Releases 1–3** have no MSS Logic in the mode list.
+- **What is left** (2026-11-29) is in [Finishing](#finishing).
 
 ## Order and dependencies
 
 ```
-R0 groundwork ─▶ R1 foundations ─▶ R2 Field Logic ─▶ R3 plant ends ─▶ R4 MSS Logic ─▶ track plan ─▶ R5 wrap-up ─▶ merge to main
+R0 groundwork ─▶ R1 foundations ─▶ R2 Field Logic ─▶ R3 plant ends ─▶ R4 MSS Logic ─▶ track plan, MSS patterns ─▶ F1-F6 finishing ─▶ merge to main
                                     (engine, checker,   (pairing,        (builder uses
                                      Try it, starters)   multi-board)     starters, Try it,
                                                                           plant ends)
@@ -210,14 +230,14 @@ Within a release, cases and tests come first. UI and generator work run in paral
 | The engine becomes its own oracle | Bugs baked into the expected outputs | Cases written from the specs by hand and reviewed before the engine exists |
 | The live page names a tag that does not exist yet | Boards fail to build | Tag before merge; CI checks the ref; Pages deploys only after tests |
 | `esphome config` does not compile C++ | A broken component slips through | `esphome compile` on PRs touching `components/` and weekly against the latest ESPHome |
-| ESPHome API churn (MQTT callback types removed in 2027.5) | The component stops compiling | Weekly build against the latest release; `min_version` emitted only with the component; the component pinned per configurator release |
+| ESPHome API churn (MQTT callback types removed in 2027.5) | The component stops compiling | Weekly build against the latest release (runs only once `component.yml` is on `main`, since GitHub schedules run on the default branch); `min_version` emitted only with the component; the component pinned per configurator release |
 | Mast and lock globals are templated in ESPHome | The adapter is awkward | Spike A decides between typed ids and the YAML reading the component |
 | Rule table too big, or scans too slow | Missed deadlines; flash or RAM limits | Spike A measures 200 rules; flash `const` tables; overruns logged |
 | A retained flood on connect overwhelms the board | Missed messages or a reset | Spike B measures about 50 subscriptions |
 | MCP23017 failures are silent in ESPHome | Stuck inputs instead of fail safe | Health check per scan and in block lambdas; unplugged in Spike B |
 | A Release sent while a board was away fires on reconnect | A section freed under a train | Ignored for 5 s after connect (now in the spec); tested in 2.1 and Spike B |
 | Logic off stops matching today for field-controlled masts | Surprise behaviour with logic switched off | A logic-off equivalence case |
-| The version code changes on a display-only edit, or after Convert | False "board is running different logic" | Canonical serialisation without display-only fields; Convert test |
+| The version code changes on a display-only edit | False "board is running different logic" | Canonical serialisation without display-only fields (*Convert to Field Logic*, and its test, went in TP 9) |
 | Golden files block unrelated fixes on `main` | Friction | `UPDATE_GOLDEN=1` with sign-off |
 | Captive-portal Wi-Fi lasts only until the config changes | Surprise after a reflash | In the spec, the module card and the guide |
 | `.local` broker name does not resolve on some networks | Boards cannot reach the broker | Spike B; the configurator already accepts a LAN IP |
@@ -230,7 +250,7 @@ Within a release, cases and tests come first. UI and generator work run in paral
 The plan is done when `feature/logic` has merged into `main` and:
 - every test bullet in both specs exists and passes in CI, in JS and C++ where both apply
 - logic mode None produces today's YAML and JMRI XML byte-for-byte
-- the spec's worked examples (gauntlet, tumbledown, three paired boards, a junction module) behave on a real test track
+- the guides' worked examples (the Field Logic guide's gauntlet and a drawn passing siding; the MSS guide's West and East, paired, and three modules with one turned round) behave on a real test track
 - someone who has wired a detector but never read the specs follows each guide to working signals, and their questions are fed back into the page and the guides
 - the only open questions left are ones the specs list.
 

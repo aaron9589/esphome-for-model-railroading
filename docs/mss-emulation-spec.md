@@ -1,6 +1,6 @@
-# MSS Logic — Feature Spec (draft)
+# MSS Logic — Feature Spec
 
-Status: draft, not built; see the [implementation plan](field-logic-implementation-plan.md). A [logic mode](field-logic-spec.md#logic-modes) that runs on the same engine as Field Logic, which must exist first.
+Status (2026-11-29): built on `feature/logic` (`configurator/mss-builder.js`, the description to built items). A [logic mode](field-logic-spec.md#logic-modes) that runs on the same engine as Field Logic. Its **page** is now the one in the [MSS patterns spec](mss-patterns-spec.md): a module is a row of the standard MSS boards, and the description below is built from it, never edited by hand. So *Where it lives* and *Ease of use* here describe the old free-form page (Ends, Tracks, Junctions and the Signals grid cards), which is gone (MP 6). Everything else (masts, tracks, junctions, plant ends, what is built, validation, the stored description and tests) is still how it works. Hardware acceptance and the guide's read-through are open (see the plan's [Finishing](field-logic-implementation-plan.md#finishing)).
 
 ## Why
 
@@ -9,6 +9,8 @@ The Modular Signal System (MSS Design Standard 2.0.2 and User Guide, http://www.
 It is **emulation, not a fork, and not MSS hardware**. There is no RJ45 occupancy bus and no 12V logic. A board in MSS Logic mode runs the same engine as Field Logic: the same scan, inputs, fail-safe values, start-up scan, logic switch, CATS hold and version code. The difference is how the logic is made. Field Logic is written as rules. MSS Logic is **described**: the ends, tracks and junctions of the module. The board's blocks, masts and layers are **built** from that description. Modules join through [plant ends](field-logic-spec.md#plant-ends), the engine's way for neighbouring boards to read each other, paired on the day. MSS Logic builds them from the description.
 
 ## Where it lives
+
+> This was the free-form page, replaced by the [MSS patterns spec](mss-patterns-spec.md)'s *The page* (MP 2-6). *What it builds*, below, still holds.
 
 On the Logic page, choose logic mode **MSS Logic**. The page then shows these parts, in place of Field Logic's:
 
@@ -144,6 +146,8 @@ The module's ends are [plant ends](field-logic-spec.md#plant-ends): pairing, lin
 - **No head-on protection.** That matches MSS: ABS is for following moves. A board that needs it can [convert to Field Logic](#what-it-builds) and add a one-train section.
 
 ## Ease of use
+
+> This was for the free-form page. The page's steps are now in the [MSS patterns spec](mss-patterns-spec.md).
 
 MSS Logic is the simple mode, so it should be the easiest thing on the page. It follows the shared rules in [Ease of use](field-logic-spec.md#ease-of-use), plus these. The test: could someone who has built an MSS module, or just wired a detector, describe their module and get working signals without reading this spec?
 

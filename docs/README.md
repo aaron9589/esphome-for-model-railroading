@@ -15,10 +15,11 @@ Install, the configurator, and the first flash are on the [README](../README.md)
 
 These are for people building or checking the Logic page. You do not need them to use it.
 
-- [Field Logic spec](field-logic-spec.md): the design of the logic engine and the Field Logic mode.
-- [MSS emulation spec](mss-emulation-spec.md): the design of MSS Logic, on the same engine.
-- [Field Logic track plan spec](field-logic-plan-spec.md): the approved design for setting up Field Logic by drawing the track, then adding your own pieces and rules. Being built; the Field Logic page on the branch is still the old one.
-- [Implementation plan](field-logic-implementation-plan.md): the releases and work items for both.
+- [Field Logic spec](field-logic-spec.md): the design of the logic engine, which both modes run. Its parts about the old Field Logic page are marked as replaced.
+- [MSS emulation spec](mss-emulation-spec.md): how MSS Logic builds a module's signalling from its description, on the same engine.
+- [Field Logic track plan spec](field-logic-plan-spec.md): how Field Logic is set up: draw the track, then add your own pieces and rules.
+- [MSS patterns spec](mss-patterns-spec.md): the MSS Logic page, a module made of the standard MSS boards on lines, with line ends.
+- [Implementation plan](field-logic-implementation-plan.md): the releases and work items for both, and [what is left before the merge](field-logic-implementation-plan.md#finishing).
 - [Screenshot checklist](screenshot-checklist.md): the screenshots the guides still need. The configurator pictures in the Field Logic and MSS Logic guides are taken by a script instead (`configurator/test/screenshots/`).
 
 ## Which board

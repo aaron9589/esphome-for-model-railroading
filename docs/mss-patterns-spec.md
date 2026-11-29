@@ -1,6 +1,6 @@
-# MSS Logic from the standard nodes — Feature Spec (draft)
+# MSS Logic from the standard nodes — Feature Spec
 
-Status: approved 2026-11-28; being built (milestone *MSS patterns*). It replaces the MSS Logic page described in the [MSS Logic spec](mss-emulation-spec.md) (its *Where it lives* and *Ease of use*). The engine side of that spec (masts, tracks, junctions, plant ends, what is built, validation and tests) stays as it is.
+Status: approved 2026-11-28; built on `feature/logic` (milestones *MSS patterns*, MP 1-7, and *Line ends*, LE 1-3, 2026-11-29). Hardware acceptance and the guide's read-through are open (see the plan's [Finishing](field-logic-implementation-plan.md#finishing)). It replaces the MSS Logic page described in the [MSS Logic spec](mss-emulation-spec.md) (its *Where it lives* and *Ease of use*). The engine side of that spec (masts, tracks, junctions, plant ends, what is built, validation and tests) stays as it is.
 
 ## Why
 
@@ -23,6 +23,7 @@ A Complex cascade can be **flipped** (2 \| 1), so its points face the other way.
 A module is one or more MSS boards, placed left to right on its **lines** (amended 2026-11-28: lines, in place of one strip whose sides had to match). One ESP32 runs the whole module.
 
 - **Lines.** The module starts with one line at its left edge (two when the first board joins two). Each board sits on one line; the other lines carry straight past it. A **Complex cascade** dropped on a line splits it in two: the main line carries on, and a diverging line starts just above it. Flipped, a Complex cascade **joins** a line and the one above it into one. So a Crossover, Cascade or another Complex cascade can go on either line after a split: a Cascade on the loop of a passing siding, a Crossover on its main line, a junction split again. A board cannot go on a line that is not there at that point.
+- **Side by side** (amended 2026-11-29). Boards on different lines stand side by side: each board goes in the column after the last board on each of its lines, so a Crossover on the main and one on the loop of a passing siding share a column. The grid and the picture are laid out by column, and a column's title names every board in it. The row is stored packed (column order, the bottom line first in a column); every line keeps its boards in order, so the module is the same.
 - **A Crossover** on a line adds its current detector to the block it stands in (a block reaches across it, as across a joint between modules). On its own it is a block from end to end.
 - **A joint is not a boundary.** The blocks either side of where two boards meet on a line are one block, with one current detector. A line's first block is named by the first board on it; each board names the blocks it starts. So Cascade + Cascade is three blocks with two signal pairs, and Complex cascade + Complex cascade flipped is a passing siding with one block on the main line and one on the siding between the points.
 - **The module's ends.** Every line at the left edge is a track of end **A**, every line at the right edge a track of end **B**. An end's tracks are numbered from the left looking out of it (engine rule 25: track *k* meets the neighbour's *N* + 1 − *k*): end A from the bottom line up, end B from the top line down. A lone Complex cascade (end B: 1 the diverging line, 2 the main) then pairs main to main with a lone Complex cascade flipped on the next module. A line can also stop on the module, or leave by an end of its own (amended 2026-11-29; see [Line ends](#line-ends)).
@@ -71,6 +72,8 @@ Each node makes its own parts on the Sensors, Turnouts and Signal Masts pages, w
 | Signal | `Signal 1 to B` (for trains heading to end B), `Signal 1 to A`; at a Complex cascade `Signal 2 to A main` and `Signal 2 to A siding` |
 
 The row keeps each node's names. Renaming a part on its own page renames it in the row; deleting one is a problem the page shows on the picture.
+
+**Topics carry the board's name** (decided 2026-11-29). Modules made from the same MSS boards share part names at a meet, so on an MSS Logic board each part's default MQTT topic has the board's full name after the type: `trains/track/sensor/<board>/<name>`, and the same for turnouts and signal masts (a shared turnout topic would throw every module's points). A topic that still follows its name moves when the board is renamed; a typed one never does.
 
 ## The page
 

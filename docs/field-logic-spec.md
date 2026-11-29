@@ -1,6 +1,6 @@
-# Logic Engine and Field Logic — Feature Spec (draft)
+# Logic Engine and Field Logic — Feature Spec
 
-Status: draft, not built. What ships first is decided in the [implementation plan](field-logic-implementation-plan.md), not here.
+Status (2026-11-29): the engine is built in JS (`configurator/logic.js`) and C++ (`components/mr_logic/`), with the component, codegen, validation and checker, on `feature/logic`; hardware acceptance and the fail-safe sign-offs are open (see the plan's [Finishing](field-logic-implementation-plan.md#finishing)). This spec stays the reference for the **engine**: scan, rules, fail safe, start-up, the logic switch, CATS hold, remote inputs, plant ends, MQTT and JMRI, blocks, expanders, the component and the checker. How Field Logic is **set up** is now the [track plan spec](field-logic-plan-spec.md): a drawing of the track and your own pieces and rules. So the parts of this spec about the old Field Logic page (*Starters* as something you pick, *Ease of use* and *Configurator* for Field Logic's cards, and Field Logic's keys under *Stored format*) describe a page that is gone (TP 9). Each of those sections says so where it starts.
 
 This spec covers the **logic engine**, which every board with logic runs, and **Field Logic**, the mode where you write the rules. The other mode, **MSS Logic**, runs on the same engine and is in the [MSS Logic spec](mss-emulation-spec.md). See [Logic modes](#logic-modes).
 
@@ -252,6 +252,8 @@ There is no expiry, because a timed-out hold would also drop a real one.
 
 ## Manual release
 
+> On a track plan there are no sections: each controlled signal's routes have one release, `Release <signal>` ([track plan spec](field-logic-plan-spec.md), *Routes asked for, set and released*). This section is how the engine releases a resource, which those routes use.
+
 Each resource has a manual release, so a stuck hold (a failed detector, a stalled train) can be cleared by hand. A press is an input. The next scan:
 - frees the resource and unlocks its turnouts
 - clears the board's copy of the CATS hold (above)
@@ -478,6 +480,8 @@ This is hardware, so it lives on the **Sensors page**, as the PCA9685 boards liv
 
 ## Starters
 
+> Starters are no longer offered on the page. The One-train section and its leaving guard went in TP 9, with the old Field Logic page. Block signals, Route signal and Lock turnouts stay as building code in `logic-starters*.js`: the track plan builder uses Route signal and Lock turnouts, and the MSS builder uses Block signals and Route signal. Their rules below are still what those builders make.
+
 Each starter writes one layer (Block signals with both directions writes two). These rules can be edited like any others afterwards.
 
 ### One-train section
@@ -607,6 +611,8 @@ Each board picks one **logic mode** on the Logic page:
 
 ## Ease of use
 
+> The plain-words rules here still apply to both modes. Field Logic's own screens are now the [track plan spec](field-logic-plan-spec.md)'s *The page*; anything below about rule cards, layers or starters on the page describes the old page.
+
 These rules apply to the whole Logic page, in both modes. MSS Logic adds its own in the [MSS Logic spec](mss-emulation-spec.md#ease-of-use). The test for every screen: could someone who has wired a detector, but never heard of an interlocking, use it without reading this spec?
 
 ### Plain words on the page
@@ -664,6 +670,8 @@ Scan, latch, interpreter, rule table and phase never appear on the page. Try it 
 - **A guide for each mode.** `docs/field-logic-guide.md` and `docs/mss-logic-guide.md`, written in the style of the existing guides: one worked example from empty page to working signals, with wiring, then Try it, flashing and checking in MQTTX. Screenshot placeholders, as in the other guides. The page links to the guide from each part's hint.
 
 ## Configurator
+
+> Field Logic's parts below (rule cards, resources, layers, the control table, starters) were the old page, gone in TP 9. Field Logic is set up as the [track plan spec](field-logic-plan-spec.md) describes; MSS Logic as the [MSS patterns spec](mss-patterns-spec.md) describes. What is said here about the foundations (picking items by name, renaming and deleting) still holds.
 
 ### The Logic page
 
@@ -894,6 +902,8 @@ mr_logic:
 **Still to measure on a board** (the spike's hardware half): scan time on the ESP32, the 100 ms loop's jitter while MQTT connects, free heap with about 40 `mqtt_subscribe` text sensors, and the boot order on the bench. The boot order to try: the startup-aspect step (`on_boot` priority -150) runs only while the logic switch is off; the latch scripts (-200) wait until the component's start-up scan has run; the component's setup priority is `DATA`, after the sensors and scripts it reads.
 
 ## Stored format
+
+> Field Logic now reads only `logic.plan` ([track plan spec](field-logic-plan-spec.md), *Stored format*); the keys below (`blocks`, `masts`, `buttons`, `resources`, `layers`) are still the engine's table and the format of old files and engine cases, but the configurator does not run them for a Field Logic board. MSS Logic stores `logic.mss.row`.
 
 Everything on the Logic page is stored in one new optional `logic` key in the existing `esphome-mr-config:1` blob. The foundational keys (`blocks`, `points`, `signals`) do not change shape. There is no new file format and no version bump: an older configurator ignores the key. `normalizeConfig` fills in defaults.
 
