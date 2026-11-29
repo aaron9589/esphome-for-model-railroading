@@ -200,6 +200,24 @@ test("the picture of lines: a Cascade on the loop, a Crossover's detector, a lin
   assert.deepEqual(three.ends.map((e) => e.tracks.map((t) => [t.track, t.at[1]])), [[[1, 2]], [[3, 2], [2, 1], [1, 0]]]);
 });
 
+test("the picture of line ends: a buffer stop where a stub siding stops, end C where a branch leaves, a terminus with no end B", () => {
+  const stub = plain(P.layout(R.named([{ node: "complex" }, { node: "stop", line: 1 }])));
+  assert.deepEqual(stub.blocks.find((b) => b.road === "siding").path, [[3, 1], [4, 0], [9, 0]]);
+  assert.deepEqual(stub.stops, [{ node: 1, at: [9, 0], facing: "right" }]);
+  assert.deepEqual(stub.ends.map((e) => [e.name, e.side, e.tracks.map((t) => t.at)]), [["A", "left", [[0, 1]]], ["B", "right", [[12, 1]]]]);
+  assert.deepEqual(stub.nodes.map((n) => n.title), ["Complex cascade", "Line stops"]);
+  const branch = plain(P.layout(R.named([{ node: "complex" }, { node: "exit", line: 1 }])));
+  assert.deepEqual(branch.ends.map((e) => [e.name, e.side, e.node, e.at]), [["A", "left", undefined, [0, 1]], ["B", "right", undefined, [12, 1]], ["C", "right", 1, [9, 0]]]);
+  assert.deepEqual(branch.nodes.map((n) => n.title), ["Complex cascade", "Own end C"]);
+  // Flipped: the line starts at the middle of the line end's place, its buffer stop facing back.
+  const left = plain(P.layout(R.named([{ node: "stop", turned: true }, { node: "complex", turned: true }])));
+  assert.deepEqual(left.stops, [{ node: 0, at: [3, 0], facing: "left" }]);
+  assert.deepEqual(left.blocks.find((b) => b.road === "siding").path, [[3, 0], [8, 0], [9, 1]]);
+  const terminus = plain(P.layout(R.named([{ node: "cascade" }, { node: "stop" }])));
+  assert.deepEqual(terminus.ends.map((e) => e.name), ["A"]);
+  assert.deepEqual(terminus.blocks.map((b) => b.path), [[[0, 1], [3, 1]], [[3, 1], [9, 1]]]);
+});
+
 test("the old MSS cards are off the page: the frame, Try it and the views are what MSS Logic shows", () => {
   const ids = Ui.allText().map(([id]) => id);
   assert.ok(ids.includes(F.PART));

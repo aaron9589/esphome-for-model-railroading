@@ -403,7 +403,7 @@
     const card = ui.card(PART, TEXT.card);
     root.append(card);
     const row = F()?.rowOf?.(config);
-    const session = row && P().layout(row) ? sessionOf(config) : null;
+    const session = row && !global.EsphomeMrMssRow?.problems(row).length && P().layout(row) ? sessionOf(config) : null;
     if (!session) {
       card.append(ui.paragraph(TEXT.notReady));
       return;

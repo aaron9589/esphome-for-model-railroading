@@ -2585,6 +2585,25 @@ button.clear-page {
   font: 600 11px var(--sans);
 }
 
+/* Line ends (docs/mss-patterns-spec.md, Line ends): a buffer stop where a
+   line stops, an arrow off the module where it leaves by its own end. */
+.mss-row-stop line {
+  stroke: #b91c1c;
+  stroke-width: 5;
+  stroke-linecap: round;
+}
+
+.mss-row-exit {
+  fill: none;
+  stroke: #374151;
+  stroke-width: 3;
+  stroke-dasharray: 4 3;
+}
+
+.mss-row-exit-head {
+  fill: #374151;
+}
+
 /* A part the step is about, lit; a part done, or with a problem. */
 .mss-row-block.is-lit .mss-row-track { stroke: var(--accent); }
 .mss-row-ir.is-lit line { stroke: var(--accent); stroke-width: 5; }
@@ -2789,7 +2808,7 @@ button.clear-page {
 
 .mss-palette-groups {
   display: grid;
-  grid-template-columns: 3fr 2fr;
+  grid-template-columns: 3fr 2fr 2fr;
   gap: 1rem;
 }
 
@@ -2797,13 +2816,20 @@ button.clear-page {
   margin: 0 0 0.35rem;
 }
 
-.mss-palette-group.is-samples {
+.mss-palette-group.is-samples,
+.mss-palette-group.is-line-ends {
   border-left: 1px solid var(--line);
   padding-left: 1rem;
 }
 
+.mss-row-picture.is-piece {
+  width: 100%;
+  height: auto;
+  max-width: 120px;
+}
+
 .mss-palette .mss-presets {
-  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
   margin: 0;
 }
 

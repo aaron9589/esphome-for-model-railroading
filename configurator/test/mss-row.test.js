@@ -336,8 +336,11 @@ test("line ends' problems: a line with no board on it, a line joined to nothing,
   same(texts([{ node: "exit", turned: true }, { node: "cascade" }]), [[0, R.TEXT.emptyLine]], "the line from end C has no board on it");
   same(texts([{ node: "cascade" }, { node: "stop", turned: true }, { node: "cascade", line: 1 }, { node: "stop", line: 1 }]), [[3, R.TEXT.joinedToNothing]]);
   same(texts([{ node: "cascade" }, { node: "stop", turned: true, line: 1 }]), [[1, R.TEXT.noLine(2, 2)]]);
+  // A line not finished yet is no problem of shape: a line end can go there, and a board after it.
   assert.equal(R.fits([{ node: "cascade" }], 1, { node: "stop", line: 0 }), true);
-  assert.equal(R.fits([], 0, { node: "stop", line: 0 }), false);
+  assert.equal(R.fits([{ node: "cascade" }], 1, { node: "stop", turned: true }), true);
+  same(R.shapeProblems(R.named([{ node: "cascade" }, { node: "stop", turned: true }])), []);
+  assert.equal(R.fits([{ node: "cascade" }], 1, { node: "stop", line: 1 }), false, "no line 2 there");
 });
 
 test("own ends keep their letters, and their pins, as other line ends come and go", () => {
@@ -364,12 +367,12 @@ test("own ends keep their letters, and their pins, as other line ends come and g
 
 test("flipping a line end starts a line where it stopped one; inserting one first hands nothing on", () => {
   const stub = R.named([{ node: "complex" }, { node: "stop", line: 1 }]);
-  // Flipped, it would start a line above the diverging line with no board on it.
-  assert.equal(R.canTurn(stub, 1), false);
+  // Flipped, it starts a line above the diverging line, with no board on it yet: not finished, but it can be.
+  assert.equal(R.canTurn(stub, 1), true);
   same(R.problems(R.turnNode(stub, 1).row).map((p) => p.text), [R.TEXT.emptyLine]);
   // With a board on the line above, flipping it makes a stub siding facing the other way, joined to the siding.
   const before = R.named([{ node: "complex" }, { node: "stop", line: 1 }, { node: "cascade", line: 2 }, { node: "complex", turned: true, line: 1 }]);
-  assert.ok(R.problems(before).length > 0);
+  assert.ok(R.shapeProblems(before).length > 0);
   assert.equal(R.canTurn(before, 1), true);
   const turned = R.turnNode(before, 1);
   same(turned.renames, []);

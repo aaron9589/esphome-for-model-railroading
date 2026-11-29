@@ -63,8 +63,9 @@ const mssProblems = () => page.evaluate(() => EsphomeMrMssBuilder.problems(state
 // ===== An empty page: Pick your module, and nothing else ====================
 
 assert.deepEqual(await openSteps(), ["1 Pick your module"]);
-assert.equal(await page.locator(".mss-preset").count(), 5, "a card for each MSS board, and the samples");
-assert.equal(await page.locator(".mss-preset svg.mss-row-picture").count(), 5, "each with its picture");
+assert.equal(await page.locator(".mss-preset").count(), 7, "a card for each MSS board, the samples and the line ends");
+assert.equal(await page.locator(".mss-preset svg.mss-row-picture").count(), 7, "each with its picture");
+assert.deepEqual(await page.locator(".mss-presets.is-line-ends .mss-preset strong").allInnerTexts(), ["Line stops", "Own end"]);
 assert.deepEqual(await page.locator(".mss-presets.is-boards .mss-preset strong").allInnerTexts(), ["Crossover", "Cascade", "Complex cascade"]);
 assert.deepEqual(await page.locator(".mss-presets.is-samples .mss-preset strong").allInnerTexts(), ["Passing siding", "Two cascades"]);
 assert.equal(await page.locator("#logic-mode").count(), 0, "the mode card is folded behind Settings");
@@ -271,7 +272,7 @@ assert.equal(await page.locator(".mss-board-card svg").count(), 2, "each board c
 await page.click("#logic-mss-start-again");
 await page.click(".mss-confirm button.primary");
 assert.deepEqual(await openSteps(), ["1 Pick your module"]);
-assert.equal(await page.locator(".mss-preset").count(), 5);
+assert.equal(await page.locator(".mss-preset").count(), 7);
 assert.equal(await page.evaluate(() => state.blocks.length), 6, "the parts stay on their pages");
 
 // ===== Building the module by hand: lines, drag, flip, move, remove ========
@@ -288,7 +289,7 @@ async function dragTo(source, target) {
   await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 8 });
   await page.mouse.up();
 }
-const row = () => page.evaluate(() => state.logic.mss.row.map((n) => `${n.node}${n.turned ? "-joins" : ""}@${n.line || 0}`));
+const row = () => page.evaluate(() => state.logic.mss.row.map((n) => `${n.node}${n.turned ? (n.node === "complex" ? "-joins" : "-starts") : ""}@${n.line || 0}`));
 
 await dragTo("#logic-mss-preset-complex", ".mss-drop.is-empty");
 assert.deepEqual(await row(), ["complex@0"]);
@@ -348,6 +349,58 @@ assert.deepEqual(await mssProblems(), []);
 await page.click("#logic-mss-start-again");
 await page.click(".mss-confirm button.primary");
 
+// ===== Line ends: a stub siding, a branch to end C, a line from end C =====
+
+const dragging = async (source) => page.locator(source).dispatchEvent("dragstart", { dataTransfer: await page.evaluateHandle(() => new DataTransfer()) });
+const look = (selector) => page.locator(selector).getAttribute("class");
+await dragTo("#logic-mss-preset-complex", ".mss-drop.is-empty");
+// While a line end is dragged: green on a line after a board, and between and above the lines.
+await dragging("#logic-mss-preset-stop");
+assert.match(await look('.mss-drop[data-at="1"][data-line="1"]'), /is-valid/);
+assert.match(await look('.mss-drop.is-top[data-at="1"]'), /is-valid/, "a line can start above the top line");
+assert.match(await look('.mss-drop[data-at="1"][data-join="0"]:not(.is-top)'), /is-valid/, "or between two lines");
+await page.locator("#logic-mss-preset-stop").dispatchEvent("dragend");
+// A stub siding: Line stops on the diverging line.
+await dragTo("#logic-mss-preset-stop", '.mss-drop[data-at="1"][data-line="1"]');
+assert.deepEqual(await row(), ["complex@0", "stop@1"]);
+assert.deepEqual(await page.locator(".mss-board-card strong").allInnerTexts(), ["1. Complex cascade", "2. Line stops"]);
+assert.equal(await page.locator("#logic-mss-picture .mss-row-stop").count(), 1, "a buffer stop where the siding stops");
+assert.deepEqual(await mssProblems().then((p) => p.filter((t) => !/^The module's|^Not made/.test(t))), []);
+assert.match(await page.locator("#logic-mss-lane .mss-board-card.is-line-end").innerText(), /Line stops/);
+await shot("7-stub");
+// Flipped, it starts a line above the siding, with no board on it yet: the page says so, and the module cannot be made.
+await page.click("#logic-mss-flip-1");
+assert.deepEqual(await row(), ["complex@0", "stop-starts@1"]);
+assert.match(await page.locator(".mss-canvas").innerText(), /A line has no MSS board on it/);
+assert.equal(await page.locator("#logic-mss-next").isDisabled(), true);
+// A Crossover on the new line, then a Complex cascade flipped joins it to the siding: a stub siding facing the other way.
+await dragTo("#logic-mss-preset-crossover", '.mss-drop[data-at="2"][data-line="2"]');
+await dragTo("#logic-mss-preset-complex", '.mss-drop[data-at="3"][data-join="1"]:not(.is-top)');
+assert.deepEqual(await row(), ["complex@0", "stop-starts@1", "crossover@2", "complex-joins@1"]);
+assert.doesNotMatch(await page.locator(".mss-canvas").innerText(), /A line has no MSS board on it/);
+assert.equal(await page.locator("#logic-mss-picture .mss-row-stop").count(), 1);
+// Take it back to the split, and a branch: an Own end on the diverging line is end C.
+await page.click("#logic-mss-start-again");
+await page.click(".mss-confirm button.primary");
+await dragTo("#logic-mss-preset-complex", ".mss-drop.is-empty");
+await dragTo("#logic-mss-preset-exit", '.mss-drop[data-at="1"][data-line="1"]');
+assert.deepEqual(await page.evaluate(() => state.logic.mss.row[1]), { node: "exit", line: 1, names: { end: "C" } });
+assert.deepEqual(await page.locator(".mss-board-card strong").allInnerTexts(), ["1. Complex cascade", "2. Own end C"]);
+assert.deepEqual(await page.locator("#logic-mss-picture .mss-row-end").evaluateAll((all) => all.map((t) => t.textContent)), ["End A", "End B", "End C"]);
+await shot("8-branch");
+// Moved between the lines, it comes in from end C instead: a line from end C to the end of the siding, not finished.
+await dragTo('.mss-board-card[data-board="1"]', '.mss-drop.is-top[data-at="1"]');
+assert.deepEqual(await row(), ["complex@0", "exit-starts@1"]);
+assert.equal(await page.evaluate(() => state.logic.mss.row[1].names.end), "C", "it keeps its letter");
+// Without a mouse: clicking Line stops stops the top line on the right.
+await page.click("#logic-mss-start-again");
+await page.click(".mss-confirm button.primary");
+await page.click("#logic-mss-preset-complex");
+await page.click("#logic-mss-preset-stop");
+assert.deepEqual(await row(), ["complex@0", "stop@1"]);
+await page.click("#logic-mss-start-again");
+await page.click(".mss-confirm button.primary");
+
 // ===== A module described by hand ==========================================
 
 const described = JSON.parse(fs.readFileSync(path.join(configuratorDir, "test/cases/mss/mss-junction-turnout.json"), "utf8")).module.mss;
@@ -356,7 +409,7 @@ assert.match(await page.locator(".mss-panel").innerText(), /described by hand/);
 await shot("5-hand-written");
 await page.click("#logic-mss-from-pattern");
 await page.click(".mss-confirm button.primary");
-assert.equal(await page.locator(".mss-preset").count(), 5);
+assert.equal(await page.locator(".mss-preset").count(), 7);
 // Without a mouse: clicking a board adds it on the right.
 await page.click("#logic-mss-preset-cascade");
 await page.click("#logic-mss-preset-cascade");
