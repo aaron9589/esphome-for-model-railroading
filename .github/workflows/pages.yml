@@ -7,6 +7,12 @@ on:
       - "configurator/**"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
+  # A preview of feature/logic at /logic/, deployed again each time its
+  # tests pass. Only main may deploy Pages, so main's workflow does it.
+  workflow_run:
+    workflows: [Tests]
+    branches: [feature/logic]
+    types: [completed]
 
 permissions:
   contents: read
@@ -19,6 +25,7 @@ concurrency:
 
 jobs:
   deploy:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -27,13 +34,32 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Checkout feature/logic
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || 'feature/logic' }}
+          path: logic-src
+
       - name: Setup Pages
         uses: actions/configure-pages@v5
+
+      # main at the root, as before; feature/logic under /logic/ without its
+      # tests. The preview saves under its own keys so it never overwrites
+      # the board saved in the live configurator (same site, same storage).
+      - name: Stage site
+        run: |
+          site="$RUNNER_TEMP/site"
+          mkdir -p "$site"
+          cp -a configurator/. "$site/"
+          rsync -a --exclude /test/ --exclude /package.json logic-src/configurator/ "$site/logic/"
+          sed -i 's/esphome-mr-configurator-v1/esphome-mr-configurator-logic-preview/; s/esphome-mr-credentials-v1/esphome-mr-credentials-logic-preview/' "$site/logic/app.js"
+          grep -q 'logic-preview' "$site/logic/app.js"
+          sed -i 's|<title>|<meta name="robots" content="noindex">\n    <title>Preview: |' "$site/logic/index.html"
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: configurator
+          path: ${{ runner.temp }}/site
 
       - name: Deploy to GitHub Pages
         id: deployment
