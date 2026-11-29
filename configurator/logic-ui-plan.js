@@ -151,29 +151,38 @@
     approachNone: "Always lit",
     approachHint: "Approach lighting: the signal is dark until the block behind it is occupied.",
     spotTitle: "A place on the drawing",
-    spotHint: "Put a button, switch or lamp here: something on the fascia your rules can read or light.",
+    spotHint: "Put a button, switch or lamp here: something on the fascia your rules can read or light. Or an MQTT topic: a message from somewhere else your rules can read.",
     pieceKind: "Kind",
     piecePin: "Pin",
     pinNone: "No pin yet",
+    topicLabel: "Topic",
+    topicHint: "The whole MQTT topic, such as trains/track/sensor/IS12 for a JMRI internal sensor.",
+    payloadOn: "On message",
+    payloadOff: "Off message",
+    payloadHint: "Exactly as sent: ACTIVE and INACTIVE for a JMRI sensor, ON and OFF for a JMRI light.",
     addPiece: "Put it here",
     pieceTitle: (kind, name) => `${kind}: ${name}`,
     removePiece: "Take it off the drawing",
     rulesOn: (name) => `Rules on ${name}`,
     noRules: "No rules of your own yet. The drawing already protects the track.",
     addRule: "Add a rule",
+    editRule: "Change this rule",
+    edit: "Edit",
+    cancelEdit: "Cancel",
     ruleKind: "Rule",
     conditionWhat: (n) => `Condition ${n}`,
     conditionIs: "Is",
     conditionSeconds: "Seconds",
     addCondition: "Add a condition",
     removeCondition: "Remove this condition",
-    joinLabel: "Conditions",
-    joinAll: "All of them",
-    joinAny: "Any of them",
+    joinLabel: "It applies when",
+    joinAll: "all of its conditions are true",
+    joinAny: "any one of its conditions is true",
     saveRule: "Save the rule",
     removeRule: "Remove",
     pickSubject: "Pick something…",
-    subjectGroups: Object.freeze({ block: "Blocks", turnout: "Turnouts", mast: "Signals", switch: "Switches", button: "Buttons" }),
+    subjectGroups: Object.freeze({ block: "Blocks", turnout: "Turnouts", mast: "Signals", switch: "Switches", topic: "MQTT topics", button: "Buttons" }),
+    choiceSaid: (payload) => `last said "${payload}"`,
     choiceWords: Object.freeze({
       occupied: "occupied", clear: "clear", occupiedFor: "occupied for a time",
       closed: "closed", thrown: "thrown",
@@ -394,7 +403,7 @@
 
   const SVG = "http://www.w3.org/2000/svg";
   // What the person is doing: kept while the page is drawn again.
-  const state = { tool: null, start: null, cursor: [0, 0], selected: null, scroll: [0, 0], board: null, more: false, draft: null };
+  const state = { tool: null, start: null, cursor: [0, 0], selected: null, scroll: [0, 0], board: null, more: false, drafts: {} };
 
   function svg(tag, attrs = {}, text) {
     const node = document.createElementNS(SVG, tag);
@@ -1107,13 +1116,19 @@
       { kind: "turnout", names: list(config.points).map((p) => p?.name).filter(Boolean) },
       { kind: "mast", names: list(plan.breaks).flatMap((b) => list(b?.signals).map((x) => x?.mast)).filter(Boolean) },
       { kind: "switch", names: pieces("switch") },
+      { kind: "topic", names: pieces("topic") },
       { kind: "button", names: pieces("button") },
     ].filter((g) => g.names.length);
   }
 
+  // Each signal's routes, from the builder, for what a rule does on each.
+  const routesOf = (config) => global.EsphomeMrPlanBuilder?.look(config).routes || {};
+
   // The rules on one thing ({ kind, name }), each with its place in plan.rules,
   // and the form that adds one.
-  function rulesPart(panel, config, ctx, thing) {
+  // `pre` starts the form's element ids: a second signal at the same break
+  // has a form of its own, so it needs ids of its own.
+  function rulesPart(panel, config, ctx, thing, pre = "logic-plan") {
     const O = Own();
     const all = list(config.logic.plan?.rules);
     panel.append(el("h5", "", TEXT.rulesOn(thing.name)));
@@ -1122,46 +1137,96 @@
       return t && t.kind === thing.kind && t.name === thing.name;
     });
     if (!mine.length) panel.append(el("p", "hint", TEXT.noRules));
+    const pieces = config.logic.plan?.pieces;
+    const id = `${thing.kind}|${thing.name}`;
+    // Each signal, turnout and lamp keeps its own draft. One changing a rule
+    // that is no longer as it was (removed, or moved up a place) is dropped.
+    const own = state.drafts[id];
+    if (own?.editing !== undefined && JSON.stringify(all[own.editing]) !== own.was) delete state.drafts[id];
     for (const { rule, index } of mine) {
-      const row = el("div", "plan-rule");
-      row.append(el("span", "", O.sentence(rule)));
-      const remove = button(TEXT.removeRule, () => { E().removeRule(config, index); changed(ctx, "#logic-plan-grid"); }, "remove link-button");
+      const editing = state.drafts[id]?.editing === index;
+      const row = el("div", `plan-rule${editing ? " is-editing" : ""}`);
+      row.append(el("span", "", O.sentence(rule, pieces)));
+      const means = O.meaning(rule);
+      if (means) row.append(el("p", "hint plan-meaning", means));
+      // A signal's rule: what it does on each of the signal's routes.
+      if (thing.kind === "mast") {
+        const effects = O.routeEffects(rule, routesOf(config)[thing.name], pieces);
+        if (effects.length) {
+          const box = el("div", "plan-meaning plan-routes");
+          box.append(el("p", "hint", O.TEXT.onRoutes));
+          const ul = el("ul", "");
+          for (const e of effects) ul.append(el("li", `is-${e.effect}`, e.text));
+          box.append(ul);
+          row.append(box);
+        }
+      }
+      // Edit loads the rule into the form below; a rule the form can't show can only be removed.
+      const draft = O.draftOf(rule, pieces);
+      if (draft && !editing) {
+        const edit = button(TEXT.edit, () => {
+          state.drafts[id] = { editing: index, was: JSON.stringify(rule), ...draft, parts: draft.parts.map((p) => ({ ...p })) };
+          redraw(ctx, `#${pre}-cond-0`);
+        }, "link-button");
+        edit.id = `logic-plan-edit-rule-${index}`;
+        row.append(edit);
+      }
+      const remove = button(TEXT.removeRule, () => {
+        if (state.drafts[id]?.editing === index) delete state.drafts[id];
+        E().removeRule(config, index);
+        changed(ctx, "#logic-plan-grid");
+      }, "remove link-button");
       row.append(remove);
       panel.append(row);
     }
-    ruleForm(panel, config, ctx, thing);
+    ruleForm(panel, config, ctx, thing, pre);
   }
 
   // The form for a new rule: its kind, its conditions and how they join.
-  // Kept in state.draft while the page is drawn again.
-  function ruleForm(panel, config, ctx, thing) {
+  // Kept in state.drafts, by what it is on, while the page is drawn again.
+  function ruleForm(panel, config, ctx, thing, pre = "logic-plan") {
     const O = Own();
     const id = `${thing.kind}|${thing.name}`;
-    if (state.draft?.id !== id) state.draft = { id, kind: O.ON[thing.kind][0], join: "all", parts: [{ kind: "", name: "", choice: "", seconds: 30 }] };
-    const draft = state.draft;
+    if (!state.drafts[id]) state.drafts[id] = { kind: O.ON[thing.kind][0], join: "all", parts: [{ kind: "", name: "", choice: "", seconds: 30 }] };
+    const draft = state.drafts[id];
     const box = el("div", "plan-maker");
-    box.append(el("strong", "", TEXT.addRule));
+    const editing = draft.editing !== undefined;
+    box.append(el("strong", "", editing ? TEXT.editRule : TEXT.addRule));
     const fields = el("div", "fields");
     const redrawForm = (focus) => redraw(ctx, focus);
-    fields.append(ctx.field(TEXT.ruleKind, draft.kind, (v) => { draft.kind = v; }, {
+    // The rule, then how its conditions join, then the conditions: read
+    // top to bottom it is one sentence. Each choice draws the form again, so
+    // the line saying what it means stays true.
+    const kindField = ctx.field(TEXT.ruleKind, draft.kind, (v) => { draft.kind = v; redrawForm(`#${pre}-rule-kind`); }, {
       select: O.ON[thing.kind].map((k) => ({ value: k, label: O.TEXT.rules[k] })), full: true, hint: O.TEXT.ruleHint[draft.kind],
-    }));
+    });
+    kindField.querySelector("select").id = `${pre}-rule-kind`;
+    fields.append(kindField);
+    const joinField = ctx.field(TEXT.joinLabel, draft.join, (v) => { draft.join = v; redrawForm(`#${pre}-rule-join`); }, {
+      select: [{ value: "all", label: TEXT.joinAll }, { value: "any", label: TEXT.joinAny }], full: true,
+    });
+    joinField.querySelector("select").id = `${pre}-rule-join`;
+    fields.append(joinField);
     const groups = subjects(config);
     draft.parts.forEach((part, n) => {
       const value = part.kind ? `${part.kind}|${part.name}` : "";
       const subject = ctx.field(TEXT.conditionWhat(n + 1), value, (v) => {
         const [kind, ...rest] = v.split("|");
         Object.assign(part, { kind, name: rest.join("|"), choice: O.CHOICES[kind]?.[0]?.id || "" });
-        redrawForm(`#logic-plan-cond-${n}`);
+        redrawForm(`#${pre}-cond-${n}`);
       }, { select: [{ value: "", label: TEXT.pickSubject }, ...groups.flatMap((g) => g.names.map((name) => ({ value: `${g.kind}|${name}`, label: `${TEXT.subjectGroups[g.kind]}: ${name}` })))], full: true });
-      subject.querySelector("select").id = `logic-plan-cond-${n}`;
+      subject.querySelector("select").id = `${pre}-cond-${n}`;
       fields.append(subject);
       if (part.kind) {
         const choices = O.CHOICES[part.kind];
-        const is = ctx.field(TEXT.conditionIs, part.choice, (v) => { part.choice = v; redrawForm(`#logic-plan-cond-${n}-is`); }, {
-          select: choices.map((c) => ({ value: c.id, label: TEXT.choiceWords[c.id] })), full: true,
+        // An MQTT topic's choices are its two messages.
+        const topic = part.kind === "topic" ? list(config.logic.plan?.pieces).find((p) => isObject(p) && p.kind === "topic" && p.name === part.name) : null;
+        const said = (id) => String((id === "off" ? topic?.payloadOff : topic?.payloadOn) ?? "").trim();
+        const wordFor = (id) => (topic && said(id) ? TEXT.choiceSaid(said(id)) : TEXT.choiceWords[id]);
+        const is = ctx.field(TEXT.conditionIs, part.choice, (v) => { part.choice = v; redrawForm(`#${pre}-cond-${n}-is`); }, {
+          select: choices.map((c) => ({ value: c.id, label: wordFor(c.id) })), full: true,
         });
-        is.querySelector("select").id = `logic-plan-cond-${n}-is`;
+        is.querySelector("select").id = `${pre}-cond-${n}-is`;
         fields.append(is);
         if (choices.find((c) => c.id === part.choice)?.timed) {
           const secs = ctx.field(TEXT.conditionSeconds, String(part.seconds), (v) => { part.seconds = Math.max(1, Number(v) || 30); }, { full: true });
@@ -1169,27 +1234,37 @@
         }
       }
       if (draft.parts.length > 1) {
-        const drop = button(TEXT.removeCondition, () => { draft.parts.splice(n, 1); redrawForm("#logic-plan-add-condition"); }, "link-button");
+        const drop = button(TEXT.removeCondition, () => { draft.parts.splice(n, 1); redrawForm(`#${pre}-add-condition`); }, "link-button");
         fields.append(drop);
       }
     });
-    if (draft.parts.length > 1) {
-      fields.append(ctx.field(TEXT.joinLabel, draft.join, (v) => { draft.join = v; }, {
-        select: [{ value: "all", label: TEXT.joinAll }, { value: "any", label: TEXT.joinAny }], full: true,
-      }));
-    }
     box.append(fields);
-    const more = button(TEXT.addCondition, () => { draft.parts.push({ kind: "", name: "", choice: "", seconds: 30 }); redrawForm(`#logic-plan-cond-${draft.parts.length - 1}`); }, "link-button");
-    more.id = "logic-plan-add-condition";
+    // What the rule as it stands means.
+    const picked = draft.parts.filter((p) => p.kind && p.name).map((p) => O.CHOICES[p.kind].find((c) => c.id === p.choice)?.make(p.name, p.seconds)).filter(Boolean);
+    const means = picked.length ? O.meaning({ on: { [thing.kind]: thing.name }, kind: draft.kind, when: O.joinParts(draft.join, picked) }) : "";
+    if (means) {
+      const line = el("p", "hint plan-meaning", means);
+      line.id = `${pre}-rule-means`;
+      box.append(line);
+    }
+    const more = button(TEXT.addCondition, () => { draft.parts.push({ kind: "", name: "", choice: "", seconds: 30 }); redrawForm(`#${pre}-cond-${draft.parts.length - 1}`); }, "link-button");
+    more.id = `${pre}-add-condition`;
     const save = button(TEXT.saveRule, () => {
       const made = draft.parts.filter((p) => p.kind && p.name).map((p) => O.CHOICES[p.kind].find((c) => c.id === p.choice)?.make(p.name, p.seconds)).filter(Boolean);
       if (!made.length) return ctx.flash("err", TEXT.needCondition);
-      E().addRule(config, { on: { [thing.kind]: thing.name }, kind: draft.kind, when: O.joinParts(draft.join, made) });
-      state.draft = null;
+      const rule = { on: { [thing.kind]: thing.name }, kind: draft.kind, when: O.joinParts(draft.join, made) };
+      if (editing) E().setRule(config, draft.editing, rule);
+      else E().addRule(config, rule);
+      delete state.drafts[id];
       changed(ctx, "#logic-plan-grid");
     });
-    save.id = "logic-plan-save-rule";
+    save.id = `${pre}-save-rule`;
     box.append(more, save);
+    if (editing) {
+      const cancel = button(TEXT.cancelEdit, () => { delete state.drafts[id]; redraw(ctx, "#logic-plan-grid"); }, "link-button");
+      cancel.id = `${pre}-cancel-edit`;
+      box.append(cancel);
+    }
     panel.append(box);
   }
 
@@ -1236,16 +1311,20 @@
       let kindSelect;
       let pinSelect;
       maker(panel, ctx, "logic-plan-new-piece", O.TEXT.kinds.switch, freeName(config, (n) => `${O.TEXT.kinds.switch} ${n}`), TEXT.addPiece, (name) => {
-        E().addPiece(config, { kind: kindSelect.value, name, at: s.at, ...(pinSelect.value ? { pin: pinSelect.value } : {}) });
+        // An MQTT topic has no pin; it starts with a JMRI sensor's messages.
+        const topic = kindSelect.value === "topic";
+        E().addPiece(config, { kind: kindSelect.value, name, at: s.at, ...(topic ? { topic: "", payloadOn: "ACTIVE", payloadOff: "INACTIVE" } : pinSelect.value ? { pin: pinSelect.value } : {}) });
         state.selected = { kind: "fascia", name };
         changed(ctx, "#logic-plan-grid");
       }, (box) => {
-        const kind = ctx.field(TEXT.pieceKind, "switch", () => {}, { select: ["button", "switch", "lamp"].map((k) => ({ value: k, label: O.TEXT.kinds[k] })), full: true });
+        const kind = ctx.field(TEXT.pieceKind, "switch", () => {}, { select: ["button", "switch", "lamp", "topic"].map((k) => ({ value: k, label: O.TEXT.kinds[k] })), full: true });
         kindSelect = kind.querySelector("select");
         kindSelect.id = "logic-plan-new-piece-kind";
         const pin = ctx.field(TEXT.piecePin, "", () => {}, { select: [{ value: "", label: TEXT.pinNone }, ...freePins(ctx, "")], full: true });
         pinSelect = pin.querySelector("select");
         pinSelect.id = "logic-plan-new-piece-pin";
+        // An MQTT topic has no pin: its topic and messages are set once it is made.
+        kindSelect.addEventListener("change", () => { pin.style.display = kindSelect.value === "topic" ? "none" : ""; });
         box.append(kind, pin);
         return kindSelect;
       });
@@ -1268,8 +1347,27 @@
         changed(ctx, "#logic-plan-piece-name");
       });
       fields.append(nameField);
-      const pins = [{ value: "", label: TEXT.pinNone }, ...freePins(ctx, piece.pin)];
-      fields.append(choice(ctx, "logic-plan-piece-pin", TEXT.piecePin, String(piece.pin ?? ""), pins, (v) => E().setPiece(config, piece.name, { pin: v })));
+      if (piece.kind === "topic") {
+        // Kept as typed (trimmed) on change, as the name is.
+        const typed = (id, label, keyName, hint) => {
+          const f = ctx.field(label, String(piece[keyName] ?? ""), () => {}, { full: true, hint });
+          const box = f.querySelector("input");
+          box.id = id;
+          box.addEventListener("change", () => {
+            E().setPiece(config, piece.name, { [keyName]: box.value.trim() });
+            changed(ctx, `#${id}`);
+          });
+          return f;
+        };
+        fields.append(
+          typed("logic-plan-piece-topic", TEXT.topicLabel, "topic", TEXT.topicHint),
+          typed("logic-plan-piece-on", TEXT.payloadOn, "payloadOn", TEXT.payloadHint),
+          typed("logic-plan-piece-off", TEXT.payloadOff, "payloadOff"),
+        );
+      } else {
+        const pins = [{ value: "", label: TEXT.pinNone }, ...freePins(ctx, piece.pin)];
+        fields.append(choice(ctx, "logic-plan-piece-pin", TEXT.piecePin, String(piece.pin ?? ""), pins, (v) => E().setPiece(config, piece.name, { pin: v })));
+      }
       panel.append(fields);
       if (piece.kind === "lamp") rulesPart(panel, config, ctx, { kind: "lamp", name: piece.name });
       const remove = button(TEXT.removePiece, () => { E().removePiece(config, piece.name); state.selected = null; changed(ctx, "#logic-plan-grid"); }, "remove");
@@ -1301,7 +1399,9 @@
     const groups = new Set(list(B.build(config).layers).map((layer) => layer.name));
     for (const signal of signals) {
       panel.append(ui.paragraph(groups.has(B.TEXT.movesGroup(signal.mast)) ? TEXT.controlled(signal.mast) : TEXT.blockSignal(signal.mast), "card-copy"));
-      rulesPart(panel, config, ctx, { kind: "mast", name: signal.mast });
+      // The first signal's form keeps the plain ids; a second one at the same break gets its own.
+      const n = signals.indexOf(signal);
+      rulesPart(panel, config, ctx, { kind: "mast", name: signal.mast }, n ? `logic-plan-${n + 1}` : "logic-plan");
       const hold = button(O.TEXT.examples.hold, () => example(ctx, config, O.exampleHold(config, signal.mast, freeSpot(config, at))), "link-button");
       hold.id = `logic-plan-example-hold-${signals.indexOf(signal)}`;
       panel.append(hold);
@@ -1384,7 +1484,7 @@
 
   function renderPlan(root, config, ctx, ui) {
     // A different board: nothing is picked on it yet.
-    if (state.board !== config) Object.assign(state, { board: config, tool: null, start: null, cursor: [0, 0], selected: null, scroll: [0, 0], more: false, step: null });
+    if (state.board !== config) Object.assign(state, { board: config, tool: null, start: null, cursor: [0, 0], selected: null, scroll: [0, 0], more: false, step: null, drafts: {} });
     const step = F() ? F().currentStep(config) : "draw";
     // A different step: what was picked belongs to the last one.
     if (state.step !== step) Object.assign(state, { step, tool: null, start: null, selected: null });

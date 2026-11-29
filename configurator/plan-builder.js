@@ -75,6 +75,10 @@
     ruleKind: "behaviour",
     ruleWhen: "behaviour",
     pieceTwice: "behaviour",
+    topicNone: "behaviour",
+    topicWild: "behaviour",
+    topicPayloads: "behaviour",
+    topicNoMqtt: "behaviour",
     clashWaiting: "behaviour",
     unseenEntry: "behaviour",
     noAsking: "behaviour",
@@ -143,6 +147,11 @@
     ruleKind: (n, thing) => `Rule ${n} says something ${thing} cannot do. Pick another rule for it.`,
     ruleWhen: (n) => `Rule ${n} has nothing to read. Say when it applies.`,
     pieceTwice: (name) => `Two pieces are called "${name}". Give each its own name.`,
+    routeBy: (block, turnouts) => `${block}, with ${turnouts.map((t) => `${t.turnout} ${t.position}`).join(" and ")}`,
+    topicNone: (name) => `"${name}" has no topic to listen to. Type the MQTT topic its messages come on.`,
+    topicWild: (name) => `"${name}" listens to a topic with + or # in it. It can read one topic only: type the whole topic.`,
+    topicPayloads: (name) => `"${name}" needs an on message and an off message, and they must differ. Type both, such as ACTIVE and INACTIVE.`,
+    topicNoMqtt: (name) => `"${name}" listens on MQTT, but MQTT is turned off for this board. Untick Disable MQTT on the Board page, or take it off the drawing.`,
     noApproach: (mast) => `Nothing sees a train waiting at signal "${mast}", so its turnouts are not locked as a train comes up to it. Give the block behind it a sensor.`,
     badTime: (name, what) => `Block "${name}" has a ${what} the board cannot read. Pick one from the list.`,
     pairTwice: (name) => `Turnout "${name}" moves with two others. A turnout can move with one other only: unpair one.`,
@@ -992,7 +1001,21 @@
     }
     const kindOf = (kind) => pieces.filter((p) => p.kind === kind).map((p) => ({ name: p.name, ...(text(p.pin) ? { pin: text(p.pin) } : {}) }));
     for (const b of kindOf("button")) if (!buttons.some((x) => x.name === b.name)) buttons.push(b);
-    const switches = kindOf("switch");
+    // An MQTT topic piece is a switch to the rules: on after its on message,
+    // off after its off message, and off until one is heard. The board feeds
+    // it from the topic instead of a pin.
+    const switches = [...kindOf("switch"), ...pieces.filter((p) => p.kind === "topic").map((p) => {
+      const where = { view: "logic", part: PART };
+      const say = (key) => model.found.push({ level: "error", text: TEXT[key](p.name), step: "behaviour", where });
+      const topic = text(p.topic);
+      const payloadOn = text(p.payloadOn);
+      const payloadOff = text(p.payloadOff);
+      if (!topic) say("topicNone");
+      else if (/[+#]/.test(topic)) say("topicWild");
+      if (!payloadOn || !payloadOff || payloadOn === payloadOff) say("topicPayloads");
+      if (config?.board?.mqttEnabled === false) say("topicNoMqtt");
+      return { name: p.name, topic, payloadOn, payloadOff };
+    })];
     const lamps = kindOf("lamp");
     const RULES = Object.freeze({ mast: ["stopWhile", "stopUnless", "approachWhile"], turnout: ["lockWhile", "ownButtonsWhile"], lamp: ["lightWhile", "flashWhile"] });
     const TAG_ORDER = ["stop", "restricting", "approach", "advance", "clear"];
@@ -1053,7 +1076,20 @@
     });
     const problemsNow = model.found.filter((p) => !seen.has(p.text) && seen.add(p.text));
     problems.push(...problemsNow);
-    return { items: { blocks: built, masts, layers, resources, buttons, switches, lamps, pairs: model.pairs, origins, endBlocks }, problems, protects: look };
+    // Each signal's routes, for the editor to say what a rule does on each:
+    // where it goes (its last block), its turnouts and the blocks it needs clear.
+    const routes = {};
+    for (const signal of signals) {
+      const mine = signal.routes.filter((route) => route.clear?.length);
+      const named = mine.map((route) => route.clear[route.clear.length - 1]);
+      routes[signal.mast] = mine.map((route, i) => ({
+        // Two routes to the same block are told apart by their turnouts.
+        to: named.filter((n) => n === named[i]).length > 1 ? TEXT.routeBy(named[i], route.turnouts) : named[i],
+        turnouts: route.turnouts.map((t) => ({ turnout: t.turnout, position: t.position })),
+        clear: [...route.clear],
+      }));
+    }
+    return { items: { blocks: built, masts, layers, resources, buttons, switches, lamps, pairs: model.pairs, origins, endBlocks }, problems, protects: look, routes };
   }
 
   /** The built items, from the plan. `config` is not changed. */
@@ -1062,10 +1098,13 @@
   /** The plan's own problems. */
   const problems = (config) => work(config).problems;
 
-  /** What the editor shows beside the drawing. */
+  /**
+   * What the editor shows beside the drawing; `routes` is each signal's
+   * routes: { <mast>: [{ to, turnouts: [{ turnout, position }], clear }] }.
+   */
   function look(config) {
     const done = work(config);
-    return { problems: done.problems, protects: done.protects };
+    return { problems: done.problems, protects: done.protects, routes: done.routes };
   }
 
   global.EsphomeMrPlanBuilder = { TEXT, PART, planOf, trace, build, problems, look };

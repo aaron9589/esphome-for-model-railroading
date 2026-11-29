@@ -104,6 +104,79 @@ test("a rule reads as one sentence, and knows what it reads", () => {
   }
 });
 
+test("a rule loads into the editor's form as it was written, and one the form can't show is not offered", () => {
+  const pieces = [{ kind: "topic", name: "Yard call", payloadOn: "ACTIVE", payloadOff: "INACTIVE" }];
+  const rule = { on: { mast: "West Home" }, kind: "stopUnless", when: { any: [{ switch: "Yard call", is: "on" }, { block: "Far", is: "occupied", for: "12s" }, { not: { mast: "East Home", is: "stop" } }] } };
+  const draft = plain(O.draftOf(rule, pieces));
+  assert.deepEqual(draft, { kind: "stopUnless", join: "any", parts: [
+    { kind: "topic", name: "Yard call", choice: "on", seconds: 30 },
+    { kind: "block", name: "Far", choice: "occupiedFor", seconds: 12 },
+    { kind: "mast", name: "East Home", choice: "notStop", seconds: 30 },
+  ] });
+  // Saved again from the form, it is the same rule.
+  const made = draft.parts.map((p) => O.CHOICES[p.kind].find((c) => c.id === p.choice).make(p.name, p.seconds));
+  assert.deepEqual(plain(O.joinParts(draft.join, made)), rule.when);
+  // One condition, and a nested and/or the form can't show.
+  assert.equal(O.draftOf({ kind: "stopWhile", when: { button: "Go", is: "pressed", within: "5s" } }).parts[0].seconds, 5);
+  assert.equal(O.draftOf({ kind: "stopWhile", when: { all: [{ any: [{ block: "A", is: "occupied" }] }] } }), null);
+  assert.equal(O.draftOf({ kind: "stopWhile" }), null);
+});
+
+test("a rule says what it means in plain words: who does what, when, and for a signal what it does to its routes", () => {
+  const on = { mast: "Signal 1" };
+  const a = { switch: "Switch 1", is: "off" };
+  const b = { block: "Crossing", is: "occupied" };
+  const c = { turnout: "Turnout 2", is: "thrown" };
+  // The rule that confused: all three at once, so it never holds while a route could be set.
+  assert.equal(O.meaning({ on, kind: "stopWhile", when: { all: [a, b, c] } }),
+    "Signal 1 is held at Stop only while all three are true at once. While it is held, the board doesn't set or lock a route for it.");
+  assert.equal(O.meaning({ on, kind: "stopWhile", when: { any: [a, b] } }),
+    "Signal 1 is held at Stop while any one of them is true. While it is held, the board doesn't set or lock a route for it.");
+  assert.equal(O.meaning({ on, kind: "stopUnless", when: a }),
+    "Signal 1 can clear only while that is true. Until then, the board doesn't set or lock a route for it.");
+  assert.equal(O.meaning({ on, kind: "stopUnless", when: { all: [a, c] } }),
+    "Signal 1 can clear only while both are true at once. Until then, the board doesn't set or lock a route for it.");
+  assert.equal(O.meaning({ on, kind: "approachWhile", when: b }),
+    "Signal 1 shows no better than Approach while that is true. Its route is still set, since it can still clear to Approach.");
+  // Turnouts and lamps: no word about routes.
+  assert.equal(O.meaning({ on: { turnout: "PE" }, kind: "ownButtonsWhile", when: a }), "PE listens to its own buttons alone while that is true.");
+  assert.equal(O.meaning({ on: { lamp: "Lamp" }, kind: "flashWhile", when: { all: [a, c] } }), "Lamp flashes only while both are true at once.");
+  assert.equal(O.meaning({ on, kind: "stopWhile" }), "");
+});
+
+test("a signal's rule says what it does on each of its routes: never clears, never holds it back, or what it still depends on", () => {
+  const config = board("passing-siding");
+  const routes = plain(B.look(config).routes);
+  // West Home: into the main loop with PW closed, or the siding with PW thrown.
+  assert.deepEqual(routes["West Home"], [
+    { to: "Main loop", turnouts: [{ turnout: "PW", position: "closed" }], clear: ["West points", "Main loop"] },
+    { to: "Siding", turnouts: [{ turnout: "PW", position: "thrown" }], clear: ["West points", "Siding"] },
+  ]);
+  const effects = (kind, when) => plain(O.routeEffects({ on: { mast: "West Home" }, kind, when }, routes["West Home"])).map((e) => [e.effect, e.text]);
+  const local = { switch: "Local", is: "on" };
+  // Unless the switch is on and PW closed: the siding can never be used.
+  assert.deepEqual(effects("stopUnless", { all: [local, { turnout: "PW", is: "closed" }] }), [
+    ["depends", "To Main loop: clears only when Local is on."],
+    ["always", "To Siding: never clears, since this route needs PW thrown."],
+  ]);
+  // While all of: the switch on, and the block the route needs clear occupied: never applies.
+  assert.deepEqual(effects("stopWhile", { all: [local, { block: "Siding", is: "occupied" }] }), [
+    ["depends", "To Main loop: held at Stop while Local is on and Siding is occupied."],
+    ["never", "To Siding: this rule never holds it back, since this route needs Siding clear."],
+  ]);
+  // Any of: PW thrown holds it on the siding route whatever the switch says.
+  assert.deepEqual(effects("stopWhile", { any: [local, { turnout: "PW", is: "thrown" }] }), [
+    ["depends", "To Main loop: held at Stop while Local is on."],
+    ["always", "To Siding: never clears, since this route needs PW thrown."],
+  ]);
+  // Approach; a block the route does not need, and clear for a time, still depend.
+  assert.deepEqual(effects("approachWhile", { block: "Single", is: "occupied" })[0], ["depends", "To Main loop: no better than Approach while Single is occupied."]);
+  assert.equal(effects("stopWhile", { block: "Siding", is: "clear", for: "5s" })[1][0], "depends");
+  assert.deepEqual(effects("approachWhile", { turnout: "PW", is: "thrown" })[1], ["always", "To Siding: never better than Approach, since this route needs PW thrown."]);
+  // Turnout and lamp rules have no routes to speak of.
+  assert.deepEqual(plain(O.routeEffects({ on: { turnout: "PW" }, kind: "lockWhile", when: local }, routes["West Home"])), []);
+});
+
 test("renaming a piece renames it in every rule; taking a lamp off takes its rules with it", () => {
   const config = board("gauntlet");
   E.addPiece(config, { kind: "switch", name: "Local", at: [1, 1] });
@@ -160,6 +233,66 @@ test("the local panel example, on the passing siding's east turnout, works on th
   s = engine.state();
   assert.equal(s.panel.PE, false);
   assert.equal(s.lamps["PE lamp"], "flash");
+});
+
+// An MQTT topic piece: a switch to the rules, fed on the board by its topic.
+const topicBoard = () => {
+  const config = board("gauntlet");
+  E.addPiece(config, { kind: "topic", name: "CATS hold", at: [1, 1], topic: "trains/track/sensor/IS12", payloadOn: "ACTIVE", payloadOff: "INACTIVE" });
+  E.addRule(config, { on: { mast: "Left Bridge" }, kind: "stopWhile", when: { switch: "CATS hold", is: "on" } });
+  return config;
+};
+
+test("an MQTT topic piece is a switch to the rules, and says its message", () => {
+  const config = topicBoard();
+  assert.deepEqual(errors(config), []);
+  const built = plain(B.build(config));
+  assert.deepEqual(built.switches, [{ name: "CATS hold", topic: "trains/track/sensor/IS12", payloadOn: "ACTIVE", payloadOff: "INACTIVE" }]);
+  const { pieces, rules } = config.logic.plan;
+  assert.equal(O.sentence(rules[0], pieces), 'Keep at Stop while: CATS hold last said "ACTIVE".');
+  assert.equal(O.sayCondition({ switch: "CATS hold", is: "off" }, pieces), 'CATS hold last said "INACTIVE"');
+  assert.equal(O.readCondition(rules[0].when, pieces).kind, "topic");
+  assert.deepEqual(plain(O.CHOICES.topic.map((c) => c.make("CATS hold"))), [{ switch: "CATS hold", is: "on" }, { switch: "CATS hold", is: "off" }]);
+  // Renamed, its rules follow it.
+  E.setPiece(config, "CATS hold", { name: "Hold" });
+  assert.equal(config.logic.plan.rules[0].when.switch, "Hold");
+});
+
+test("an MQTT topic piece with no topic, a wildcard, the same or a missing message, or MQTT off, is a problem", () => {
+  const config = topicBoard();
+  const piece = config.logic.plan.pieces[0];
+  const texts = () => errors(config).map((p) => p.text);
+  piece.topic = "";
+  piece.payloadOff = "ACTIVE";
+  assert.deepEqual(texts(), [
+    '"CATS hold" has no topic to listen to. Type the MQTT topic its messages come on.',
+    '"CATS hold" needs an on message and an off message, and they must differ. Type both, such as ACTIVE and INACTIVE.',
+  ]);
+  piece.topic = "trains/track/sensor/#";
+  piece.payloadOff = "INACTIVE";
+  assert.match(texts().join(), /\+ or #/);
+  piece.topic = "trains/track/sensor/IS12";
+  config.board.mqttEnabled = false;
+  assert.match(texts().join(), /MQTT is turned off/);
+  assert.ok(errors(config).every((p) => p.step === "behaviour"));
+});
+
+test("on the board, an MQTT topic piece is a template sensor its topic sets, handed to the component as a switch", () => {
+  const config = topicBoard();
+  const yaml = ctx.EsphomeMr.generateYaml(config);
+  assert.match(yaml, /- platform: template\n    id: cats_hold_switch\n    name: "Cats hold topic"\n    internal: true\n/i);
+  assert.match(yaml, /- platform: mqtt_subscribe\n    id: cats_hold_switch_topic\n    internal: true\n    topic: trains\/track\/sensor\/IS12\n    on_value:\n      - lambda: \|-\n          if \(x == "ACTIVE"\) id\(cats_hold_switch\)\.publish_state\(true\);\n          else if \(x == "INACTIVE"\) id\(cats_hold_switch\)\.publish_state\(false\);\n/);
+  assert.match(yaml, /  switches:\n    - name: "CATS hold"\n      sensor: cats_hold_switch\n/);
+  // Only the template: no pin for it.
+  assert.equal(yaml.split("    id: cats_hold_switch\n").length, 2);
+  // In the engine it reads as a switch: off until its on message.
+  const engine = Engine.createEngine(plain(L.logicTable(config)), { logic: "on", broker: "connected" });
+  engine.scan();
+  const before = engine.state().masts["Left Bridge"];
+  engine.event({ switch: "CATS hold", is: "on" });
+  engine.scan();
+  assert.equal(engine.state().masts["Left Bridge"], "R292");
+  assert.notEqual(before, undefined);
 });
 
 if (!process.exitCode) console.log("\nAll plan rules tests passed.");

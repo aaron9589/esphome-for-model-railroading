@@ -25,7 +25,7 @@
 
   const TEXT = Object.freeze({
     card: "Try it",
-    intro: "Click a block to put a train in or take it out, a violet block break for a train over its sensor, a turnout to throw it, a button to press it, a switch to flip it. Pick a signal to ask for its route. Nothing here touches the layout.",
+    intro: "Click a block to put a train in or take it out, a violet block break for a train over its sensor, a turnout to throw it, a button to press it, a switch or MQTT topic to flip it. Pick a signal to ask for its route. Nothing here touches the layout.",
     gridLabel: "The drawing, live",
     auto: "Auto",
     manual: "Manual",
@@ -70,6 +70,21 @@
       past: (a) => `The last car is past the break: ${a} is clear.`,
       leaves: (b) => `The train has left ${b}.`,
     }),
+    // The pieces on the panel, and what each is now.
+    onPanel: "On the panel",
+    onPanelHint: "What each of your pieces is now. Flip a switch or MQTT topic, or press a button, here or on the drawing.",
+    value: Object.freeze({
+      on: "On",
+      off: "Off",
+      said: (payload) => `Last said "${payload}"`,
+      notHeard: "Nothing heard yet: reads off",
+      lit: "Lit",
+      flashing: "Flashing",
+      dark: "Off",
+      unread: "No rule reads it",
+    }),
+    flip: "Flip",
+    press: "Press",
   });
 
   // Run a train: a block every few seconds, in real time.
@@ -78,6 +93,43 @@
   const COLOURS = Object.freeze({ stop: "#dc2626", restricting: "#dc2626", approach: "#f59e0b", advance: "#84cc16", clear: "#16a34a", dark: "#4b5563" });
 
   // ===== Pure ================================================================
+
+  /**
+   * Your pieces and what each is now, in the order they were put on the
+   * drawing: [{ kind, name, value, words, act }]. `inputs` are the session's,
+   * `lamps` the engine's lamp lights, `heard` the MQTT topics flipped since
+   * the start (one never flipped has heard nothing, so it reads off, as on
+   * the board). `act` is "flip", "press", or "" when nothing can change it:
+   * a lamp, or a piece no rule reads (the session has no input for it).
+   */
+  function panelOf(config, inputs, lamps, heard) {
+    const valueOf = (key) => list(inputs).find((i) => i.key === key)?.value;
+    const out = [];
+    for (const p of list(config?.logic?.plan?.pieces)) {
+      if (!isObject(p) || !p.name) continue;
+      const name = String(p.name);
+      const V = TEXT.value;
+      if (p.kind === "lamp") {
+        const light = (lamps || {})[name] || "off";
+        out.push({ kind: "lamp", name, value: light, words: light === "flash" ? V.flashing : light === "off" ? V.dark : V.lit, act: "" });
+        continue;
+      }
+      const isButton = p.kind === "button";
+      const value = valueOf(`${isButton ? "button" : "switch"}${SEP}${name}`);
+      if (value === undefined) {
+        out.push({ kind: p.kind, name, value: "", words: V.unread, act: "" });
+      } else if (isButton) {
+        out.push({ kind: "button", name, value, words: "", act: "press" });
+      } else if (p.kind === "topic") {
+        const payload = String((value === "on" ? p.payloadOn : p.payloadOff) ?? "").trim();
+        const words = !(heard && heard.has(name)) ? V.notHeard : payload ? V.said(payload) : value === "on" ? V.on : V.off;
+        out.push({ kind: "topic", name, value, words, act: "flip" });
+      } else {
+        out.push({ kind: p.kind, name, value, words: value === "on" ? V.on : V.off, act: "flip" });
+      }
+    }
+    return out;
+  }
 
   /**
    * The blocks a train runs through from a signal: the block behind it, then
@@ -176,7 +228,7 @@
 
   // ===== The page ============================================================
 
-  const state = { config: null, session: null, selected: null, from: "", running: false, paused: false, note: "" };
+  const state = { config: null, session: null, selected: null, from: "", running: false, paused: false, heard: new Set(), note: "" };
 
   // The clock: time runs in real time while the drawing is on the page, a
   // scan each tenth of a second, and the page is drawn again only when what
@@ -249,13 +301,24 @@
   function sessionOf(config) {
     const table = JSON.stringify(global.EsphomeMrLogicYaml.logicTable(config));
     if (state.config !== config || state.table !== table || !state.session) {
-      Object.assign(state, { config, table, session: T().createSession(config), selected: null, running: false, paused: false, note: "" });
+      Object.assign(state, { config, table, session: T().createSession(config), selected: null, running: false, paused: false, heard: new Set(), note: "" });
       state.session?.advance(1000);
     }
     return state.session;
   }
 
   const keyOf = (session, kind, name) => session.inputs().find((i) => i.key === `${kind}${SEP}${name}`)?.key || null;
+
+  // An MQTT topic flipped: it has now heard a message.
+  function flipTopic(session, name) {
+    if (!keyOf(session, "switch", name)) return;
+    if (state.heard.has(name)) press(session, "switch", name);
+    else {
+      // Its first message: the on one (it already reads off).
+      session.setInput(keyOf(session, "switch", name), "on");
+      state.heard.add(name);
+    }
+  }
 
   function press(session, kind, name) {
     const key = keyOf(session, kind, name);
@@ -300,7 +363,7 @@
     });
     pause.id = "logic-try-pause";
     bar.append(flip, pause,
-      button(TEXT.again, () => { session.reset(); session.advance(1000); state.selected = null; state.paused = false; state.note = ""; redraw(); }));
+      button(TEXT.again, () => { session.reset(); session.advance(1000); state.selected = null; state.paused = false; state.heard = new Set(); state.note = ""; redraw(); }));
     const said = ui.paragraph(`${TEXT.autoIs(autoOn)} `, "hint");
     const time = el("span", "", TEXT.time(view.time / 1000));
     time.id = "logic-try-time";
@@ -384,10 +447,15 @@
       drawing.append(svg("text", { class: "plan-live-turnout", x: px(at[0]), y: px(at[1]) + 22, "text-anchor": "middle" }, t.position === "thrown" ? "T" : "C"));
       if (t.locked || engineState.panel[t.name]) drawing.append(svg("rect", { class: "plan-live-lock", x: px(at[0]) + 9, y: px(at[1]) - 18, width: 9, height: 8, rx: 1 }));
     }
+    const pieces = panelOf(config, session.inputs(), engineState.lamps, state.heard);
     for (const f of list(shape.fascia)) {
       const light = engineState.lamps[f.name];
-      const on = f.kind === "switch" ? session.inputs().find((i) => i.key === `switch${SEP}${f.name}`)?.value === "on" : f.kind === "lamp" ? light && light !== "off" : false;
+      // An MQTT topic is a switch to the rules: flipped here as one.
+      const on = f.kind === "switch" || f.kind === "topic" ? session.inputs().find((i) => i.key === `switch${SEP}${f.name}`)?.value === "on" : f.kind === "lamp" ? light && light !== "off" : false;
       if (on) drawing.append(svg("rect", { class: `plan-live-piece${light === "flash" ? " is-flash" : ""}`, x: px(f.at[0]) - 10, y: px(f.at[1]) - 10, width: 20, height: 20, rx: 4 }));
+      // What it is now, beside it.
+      const now = pieces.find((p) => p.name === f.name);
+      if (now?.words && now.words !== TEXT.value.unread) drawing.append(svg("text", { class: `plan-live-value${now.value === "on" || (now.kind === "lamp" && now.value !== "off") ? " is-on" : ""}`, x: px(f.at[0]) + 14, y: px(f.at[1]) + 4 }, now.words));
     }
     if (state.selected?.kind === "point") drawing.append(svg("circle", { class: "plan-picked", cx: px(state.selected.at[0]), cy: px(state.selected.at[1]), r: 13 }));
 
@@ -403,6 +471,7 @@
       if (found.kind === "fascia") {
         const piece = list(shape.fascia).find((f) => f.name === found.name);
         if (piece?.kind === "button" || piece?.kind === "switch") press(session, piece.kind, piece.name);
+        else if (piece?.kind === "topic") flipTopic(session, piece.name);
       } else if (found.kind === "piece") {
         const block = E().blockAt(config, found.a, found.b)?.name;
         // Its own sensors: a break's sensor may hold it too.
@@ -469,6 +538,27 @@
       });
       panel.append(rows);
     }
+    // Your pieces, and what each is now.
+    if (pieces.length) {
+      panel.append(el("h5", "", TEXT.onPanel), el("p", "hint", TEXT.onPanelHint));
+      const rows = el("ul", "plan-pieces");
+      pieces.forEach((p, i) => {
+        const row = el("li", `is-${p.kind}`);
+        row.append(el("strong", "", p.name), " ", el("span", `plan-piece-value${p.value === "on" || (p.kind === "lamp" && p.value !== "off") ? " is-on" : ""}`, p.words));
+        if (p.act) {
+          const act = button(p.act === "press" ? TEXT.press : TEXT.flip, () => {
+            if (p.act === "press") press(session, "button", p.name);
+            else if (p.kind === "topic") flipTopic(session, p.name);
+            else press(session, "switch", p.name);
+            redraw(`#logic-try-piece-${i}`);
+          }, "link-button");
+          act.id = `logic-try-piece-${i}`;
+          row.append(" ", act);
+        }
+        rows.append(row);
+      });
+      panel.append(rows);
+    }
     panel.append(el("h5", "", TEXT.happened));
     const entries = view.log.slice(-12).reverse();
     if (!entries.length) panel.append(el("p", "hint", TEXT.nothingYet));
@@ -482,7 +572,7 @@
     startClock(() => redraw());
   }
 
-  global.EsphomeMrLogicUiPlanTry = { TEXT, PART, pathFrom, overlay, trainSteps, heldBlocks };
+  global.EsphomeMrLogicUiPlanTry = { TEXT, PART, pathFrom, overlay, panelOf, trainSteps, heldBlocks };
 
   if (global.EsphomeMrLogicUi) {
     global.EsphomeMrLogicUi.registerPart({

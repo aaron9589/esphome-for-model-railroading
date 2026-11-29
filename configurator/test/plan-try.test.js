@@ -47,6 +47,33 @@ test("a meet on the crossing loop: each route green while set, shaded once its t
   assert.ok(view.log.length > 0);
 });
 
+test("the panel's pieces say what each is now: a switch on or off, an MQTT topic's last message, a lamp, one no rule reads", () => {
+  const config = board("passing-siding");
+  const E = ctx.EsphomeMrPlanEdit;
+  E.addPiece(config, { kind: "switch", name: "Local", at: [8, 3] });
+  E.addPiece(config, { kind: "topic", name: "Yard call", at: [9, 3], topic: "trains/track/sensor/IS12", payloadOn: "ACTIVE", payloadOff: "INACTIVE" });
+  E.addPiece(config, { kind: "lamp", name: "Lamp", at: [10, 3] });
+  E.addPiece(config, { kind: "switch", name: "Spare", at: [11, 3] });
+  E.addRule(config, { on: { lamp: "Lamp" }, kind: "lightWhile", when: { all: [{ switch: "Local", is: "on" }, { switch: "Yard call", is: "on" }] } });
+  const session = T.createSession(config);
+  session.advance(1000);
+  const now = (heard) => plain(P.panelOf(config, session.inputs(), session.view().lamps, heard)).map((p) => [p.name, p.words, p.act]);
+  assert.deepEqual(now(new Set()), [
+    ["Local", "Off", "flip"],
+    ["Yard call", "Nothing heard yet: reads off", "flip"],
+    ["Lamp", "Off", ""],
+    ["Spare", "No rule reads it", ""],
+  ]);
+  const SEP = "\u0000";
+  session.setInput(`switch${SEP}Local`, "on");
+  session.setInput(`switch${SEP}Yard call`, "on");
+  session.advance(200);
+  assert.deepEqual(now(new Set(["Yard call"])).slice(0, 3), [["Local", "On", "flip"], ["Yard call", 'Last said "ACTIVE"', "flip"], ["Lamp", "Lit", ""]]);
+  session.setInput(`switch${SEP}Yard call`, "off");
+  session.advance(200);
+  assert.deepEqual(now(new Set(["Yard call"])).slice(1, 3), [["Yard call", 'Last said "INACTIVE"', "flip"], ["Lamp", "Off", ""]]);
+});
+
 if (!process.exitCode) console.log("\nAll plan Try it tests passed.");
 
 // Passing siding with an optical sensor at the break between East points and

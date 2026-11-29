@@ -2430,6 +2430,34 @@ button.clear-page {
   border-radius: 6px;
 }
 
+.plan-rule .plan-meaning {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.plan-routes p {
+  margin: 0.25rem 0 0;
+}
+
+.plan-routes ul {
+  margin: 0.1rem 0 0;
+  padding-left: 1.1rem;
+  font-size: 0.85rem;
+}
+
+.plan-routes li.is-always {
+  color: var(--warn-ink);
+  font-weight: 600;
+}
+
+.plan-routes li.is-never {
+  color: var(--muted);
+}
+
+.plan-rule.is-editing {
+  outline: 2px solid var(--accent);
+}
+
 .plan-panel h5 {
   margin: 0.75rem 0 0.25rem;
   font-size: 0.95rem;
@@ -2493,6 +2521,37 @@ button.clear-page {
   fill: #fbbf24;
   opacity: 0.6;
   pointer-events: none;
+}
+
+.plan-live-value {
+  font-size: 10px;
+  font-weight: 600;
+  fill: var(--muted);
+  pointer-events: none;
+}
+
+.plan-live-value.is-on {
+  fill: var(--warn-ink);
+}
+
+.plan-pieces {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+}
+
+.plan-pieces li {
+  padding: 4px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.plan-piece-value {
+  color: var(--muted);
+}
+
+.plan-piece-value.is-on {
+  color: var(--warn-ink);
+  font-weight: 600;
 }
 
 .plan-live-piece.is-flash {
