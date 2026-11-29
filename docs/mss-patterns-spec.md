@@ -25,12 +25,36 @@ A module is one or more MSS boards, placed left to right on its **lines** (amend
 - **Lines.** The module starts with one line at its left edge (two when the first board joins two). Each board sits on one line; the other lines carry straight past it. A **Complex cascade** dropped on a line splits it in two: the main line carries on, and a diverging line starts just above it. Flipped, a Complex cascade **joins** a line and the one above it into one. So a Crossover, Cascade or another Complex cascade can go on either line after a split: a Cascade on the loop of a passing siding, a Crossover on its main line, a junction split again. A board cannot go on a line that is not there at that point.
 - **A Crossover** on a line adds its current detector to the block it stands in (a block reaches across it, as across a joint between modules). On its own it is a block from end to end.
 - **A joint is not a boundary.** The blocks either side of where two boards meet on a line are one block, with one current detector. A line's first block is named by the first board on it; each board names the blocks it starts. So Cascade + Cascade is three blocks with two signal pairs, and Complex cascade + Complex cascade flipped is a passing siding with one block on the main line and one on the siding between the points.
-- **The module's ends.** Every line at the left edge is a track of end **A**, every line at the right edge a track of end **B**. An end's tracks are numbered from the left looking out of it (engine rule 25: track *k* meets the neighbour's *N* + 1 − *k*): end A from the bottom line up, end B from the top line down. A lone Complex cascade (end B: 1 the diverging line, 2 the main) then pairs main to main with a lone Complex cascade flipped on the next module. A line ending at its own end letter (a branch to end C), and a line that stops on the module (a stub siding), are not in this version.
+- **The module's ends.** Every line at the left edge is a track of end **A**, every line at the right edge a track of end **B**. An end's tracks are numbered from the left looking out of it (engine rule 25: track *k* meets the neighbour's *N* + 1 − *k*): end A from the bottom line up, end B from the top line down. A lone Complex cascade (end B: 1 the diverging line, 2 the main) then pairs main to main with a lone Complex cascade flipped on the next module. A line can also stop on the module, or leave by an end of its own (amended 2026-11-29; see [Line ends](#line-ends)).
 - **Starting points.** Each of the three boards starts a module on its own, and **samples** start it as boards already stitched: **Passing siding** (Complex cascade + Complex cascade flipped) and **Two cascades**.
 
 ```
 Passing siding:   End A ──[1]──┃◀▶ J1 ╭══[ Siding ]══╮ J2 ◀▶┃──[4]── End B
                                      ╰──[ Main 2 ]──╯
+```
+
+## Line ends
+
+Added 2026-11-29 (milestone *Line ends*, #183-#185). A line need not run from end A to end B. Two **line ends** go in the row beside the boards. They are not MSS boards and have no parts of their own:
+
+| Line end | On a line | Flipped |
+|---|---|---|
+| **Line stops** (`stop`) | the line stops here, as a stub siding or a terminus does (a buffer stop) | a line starts here, just above its line, as a stub siding facing the other way does |
+| **Own end** (`exit`) | the line leaves the module by an end of its own, as a branch does | a line comes in by an end of its own, just above its line |
+
+- **Placing them.** A line end works like a Complex cascade. Dropped on a line, it ends that line, and the lines above move down one. Dropped between two lines, or above the top line, it is flipped and starts a new line there. **Flip** on its card switches between the two.
+- **Own ends are lettered** C, D, E… in the order they are first placed. The letter is kept (`names.end`), so an end keeps its Pair button and LED when other line ends are added. Each own end has one track. Its Pair button and LED are wired as end A's and end B's are.
+- **What it builds.** A line that stops is a track to a dead end (`"to": null` in the [description](mss-emulation-spec.md#stored-format)). A line that starts on the module is the same track, read from its other side. An own end is an end of the description with one track. The builder already does the rest: a signal facing a dead end shows Approach at best, and a route into a stub siding is a diverging route to the end of signalled track, so it shows Diverging Approach.
+- **Ends A and B** are still every line at the left and right edges. When every line stops or leaves before the right edge, the module has no end B.
+- **Names** are unchanged: *to A* and *to B* say which way a signal faces (left or right along the module), even on a line that leaves by end C.
+- **Problems.** A line with no board on it between where it starts and where it stops has no block (a current detector) and is an error. So is a line that starts on the module and stops on it without joining another line, since nothing could reach it.
+
+```
+Stub siding:   End A ──[1]──┃◀▶ J1 ╭──[ Siding 1 ]──▌ (line stops)
+                                   ╰──[ Block 2 ]─────────── End B
+
+Branch:        End A ──[1]──┃◀▶ J1 ╭──[ Siding 1 ]────────── End C
+                                   ╰──[ Block 2 ]─────────── End B
 ```
 
 The row is stored; the [description](mss-emulation-spec.md#stored-format) (ends, tracks, junctions) is **built** from it and never edited by hand, so everything after it (the builder, plant ends, the YAML, the cases) works as today.
@@ -85,7 +109,9 @@ A file with a hand-written description and no row (made on `feature/logic` befor
 }
 ```
 
-`ends`, `tracks` and `junctions` of the description are built from `row` and not stored. `ends` keeps only each end's Pair and LED pins. A node's `left` blocks are named only when it is first in the row; `right` are the blocks it starts on its right side (main, then siding).
+A line end in the row is `{ "node": "stop" }` or `{ "node": "exit", "names": { "end": "C" } }`, with `turned` and `line` as for a board.
+
+`ends`, `tracks` and `junctions` of the description are built from `row` and not stored. `ends` keeps only each end's Pair and LED pins (end A, B, and each own end by its letter). A node's `left` blocks are named only when it is first in the row; `right` are the blocks it starts on its right side (main, then siding).
 
 ## Validation
 
@@ -100,6 +126,8 @@ A file with a hand-written description and no row (made on `feature/logic` befor
   - a row of nodes: two Cascades, the block across the joint one block with one detector
   - a row of nodes: a passing siding from a Complex cascade and a Complex cascade flipped
   - a row of nodes: a Cascade on the loop of a passing siding, between the two Complex cascades
+  - line ends: a stub siding off a Complex cascade
+  - line ends: a branch from a Complex cascade leaving by end C
 - **Page:** the steps' pure parts (`stepsOf`, what each step has left) in Node; a browser check from an empty page to Download for a passing siding; the guide's pictures from the screenshot script.
 
 ## Work items
@@ -113,3 +141,6 @@ A file with a hand-written description and no row (made on `feature/logic` befor
 | MP 5 | Signals: LEDs or WS2812B per signal, the two ticks, indications lit on the picture | a signal shows each aspect on the picture |
 | MP 6 | Try it and Download on the row; the module card for a row | Run a train through a passing siding |
 | MP 7 | The MSS guide rewritten around the steps, with its pictures | the guide's script runs from an empty page |
+| LE 1 | `mss-row.js`: line ends in the row, the description, problems, insert, move, remove and flip; the two line-end cases | both cases pass in both engines |
+| LE 2 | Pick your module and the picture: the Line ends palette, dropping on or between lines, Flip; the buffer stop and the own end drawn | a stub siding and a branch to end C are made by dragging |
+| LE 3 | Wire it, Try it, the module card and Pair for every end; the guide's section | the browser check runs a train into a stub siding and out by end C |

@@ -1,0 +1,66 @@
+{
+  "name": "MSS row: a branch leaving by end C",
+  "covers": [
+    "line ends: a branch from a Complex cascade leaving by end C"
+  ],
+  "about": "A Complex cascade and an Own end on its diverging line (docs/mss-patterns-spec.md, Line ends): the main line runs from end A to end B, and the branch leaves by end C, one track. End A is the end of the line (Stop); ends B and C are paired with neighbours that are heard, each track clear with its next signal Clear. Advance Approach and Approach Diverging not used. Points closed: Signal 1 to B, reading Clear beyond end B, Clear; Signal 1 to A main, reading the end of the line, Approach; Signal 1 to A siding, its route not set, Stop. Points thrown to the branch: Signal 1 to B, on a diverging route reading Clear beyond end C, Diverging Clear; Signal 1 to A siding Diverging Approach; Signal 1 to A main Stop. End C's next signal at Stop: Signal 1 to B Diverging Approach. Then a train in end C's neighbouring block, which is part of the branch's block: Signal 1 to B Stop, and Signal 1 to A siding, protecting Block 1, still Diverging Approach.",
+  "module": {
+    "sensors": ["Block 1 current", "Block 2 current", "Siding 1 current", "IR 1"],
+    "turnouts": ["Points 1"],
+    "masts": ["Signal 1 to B", "Signal 1 to A main", "Signal 1 to A siding"],
+    "mss": {
+      "row": [
+        {
+          "node": "complex",
+          "names": {
+            "left": ["Block 1 current"],
+            "ir": "IR 1",
+            "right": ["Block 2 current", "Siding 1 current"],
+            "signals": { "single": "Signal 1 to B", "main": "Signal 1 to A main", "siding": "Signal 1 to A siding" },
+            "points": "Points 1"
+          }
+        },
+        { "node": "exit", "line": 1, "names": { "end": "C" } }
+      ]
+    }
+  },
+  "start": {
+    "board": "branch",
+    "links": { "A": "end", "B": "nb/A", "C": "nc/A" },
+    "turnouts": { "Points 1": "closed" }
+  },
+  "steps": [
+    {
+      "at": 1,
+      "do": [
+        { "end": "B", "theirLink": "branch/B" }, { "end": "B", "online": true },
+        { "end": "B", "track": 1, "block": "clear" }, { "end": "B", "track": 1, "mast": "clear" },
+        { "end": "C", "theirLink": "branch/C" }, { "end": "C", "online": true },
+        { "end": "C", "track": 1, "block": "clear" }, { "end": "C", "track": 1, "mast": "clear" }
+      ]
+    },
+    {
+      "at": 8,
+      "expect": {
+        "ends": { "A": "end", "B": "heard", "C": "heard" },
+        "masts": { "Signal 1 to B": "R281", "Signal 1 to A main": "R285", "Signal 1 to A siding": "R292" }
+      }
+    },
+    { "at": 9, "do": [{ "turnout": "Points 1", "is": "thrown" }] },
+    {
+      "at": 13,
+      "expect": {
+        "masts": { "Signal 1 to B": "R283", "Signal 1 to A main": "R292", "Signal 1 to A siding": "R286" }
+      }
+    },
+    { "at": 14, "do": [{ "end": "C", "track": 1, "mast": "stop" }] },
+    { "at": 18, "expect": { "masts": { "Signal 1 to B": "R286" } } },
+    { "at": 19, "do": [{ "end": "C", "track": 1, "block": "occupied" }] },
+    {
+      "at": 23,
+      "expect": {
+        "masts": { "Signal 1 to B": "R292", "Signal 1 to A siding": "R286", "Signal 1 to A main": "R292" }
+      }
+    }
+  ]
+}
