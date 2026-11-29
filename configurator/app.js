@@ -9,6 +9,13 @@ const {
   i2cBuses,
   i2cBusLimit,
   pcaInUse,
+  PCA_ADDRESSES,
+  TURNOUT_PCA_ADDRESS,
+  ledBoardsOf,
+  lampBoard,
+  lampValue,
+  setLampValue,
+  ledChannelChoices,
   ensureSecrets,
   generatePassword,
   generateYaml,
@@ -110,6 +117,7 @@ const el = {
   blocksEmpty: document.getElementById("blocks-empty"),
   pointsEmpty: document.getElementById("points-empty"),
   signalsList: document.getElementById("signals-list"),
+  ledBoardsList: document.getElementById("led-boards-list"),
   countSignals: document.getElementById("count-signals"),
   signalsEmpty: document.getElementById("signals-empty"),
   logicPage: document.getElementById("logic-page"),
@@ -181,9 +189,10 @@ const CLEARS = {
   },
   signals: {
     page: "Signal Masts",
-    ask: "Remove every signal mast?",
+    ask: "Remove every signal mast and LED board?",
     run() {
       state.signals.masts = [];
+      delete state.ledBoards;
     },
   },
   logic: {
@@ -839,6 +848,10 @@ function usedPins() {
       if (pcaBoard.scl) used.add(String(pcaBoard.scl).toUpperCase());
     }
   }
+  for (const ledBoard of ledBoardsOf(state)) {
+    if (ledBoard.sda) used.add(String(ledBoard.sda).toUpperCase());
+    if (ledBoard.scl) used.add(String(ledBoard.scl).toUpperCase());
+  }
   // An expander on a PCA9685 board with no turnouts uses that board's pins.
   for (const expander of state.expanders || []) {
     const pins = expander.bus ? (pcaInUse(state) ? null : state.pcaBoards[expander.bus - 1]) : expander;
@@ -871,6 +884,11 @@ function usedPins() {
 
 function usesPca() {
   return state.pca9685 !== false;
+}
+
+// Where a new lamp goes: a free LED board channel when there is one, else an ESP pin.
+function nextLampPlace() {
+  return ledChannelChoices(state)[0]?.value || nextServoPin();
 }
 
 function nextServoPin() {
@@ -1434,8 +1452,112 @@ function renderSignalsBudget() {
   const masts = state.signals.masts;
   const lamps = masts.reduce((n, mast) => n + (mast.lamps || []).length, 0);
   const free = safeOutputPins();
-  el.signalsBudget.classList.toggle("is-out", free === 0);
-  el.signalsBudget.textContent = `${plural(masts.length, "signal mast")}, ${plural(lamps, "lamp")}. ${plural(free, "ESP pin")} free for signals.`;
+  const boards = ledBoardsOf(state).length;
+  const channels = boards ? ledChannelChoices(state).length : 0;
+  el.signalsBudget.classList.toggle("is-out", free === 0 && channels === 0);
+  el.signalsBudget.textContent = `${plural(masts.length, "signal mast")}, ${plural(lamps, "lamp")}. ${plural(free, "ESP pin")} free for signals`
+    + (boards ? `, and ${plural(channels, "channel")} on ${plural(boards, "LED board")}.` : ".");
+}
+
+// LED boards (PCA9685) for lamps, under the masts: each board's pins and
+// address. Lamps pick a channel in their own pin list.
+function renderLedBoards() {
+  el.ledBoardsList.replaceChildren();
+  const ledBoards = ledBoardsOf(state);
+  ledBoards.forEach((ledBoard, b) => {
+    const card = document.createElement("div");
+    card.className = "card servo-board";
+    const lamps = (state.signals.masts || []).flatMap((mast) => (mast.mode === "gpio" ? mast.lamps || [] : []))
+      .filter((lamp) => lampBoard(lamp) === b);
+    const { header } = foldHeader(card, `led:${b}`, `LED board ${b + 1}`, plural(lamps.length, "lamp"));
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "remove";
+    remove.textContent = "Remove board";
+    remove.addEventListener("click", () => {
+      // Its lamps lose their channel, and lamps on later boards follow their board's new number.
+      let orphans = 0;
+      for (const mast of state.signals.masts || []) {
+        for (const lamp of mast.lamps || []) {
+          const on = lampBoard(lamp);
+          if (on === b) {
+            setLampValue(lamp, "");
+            orphans += 1;
+          } else if (on !== null && on > b) {
+            lamp.ledBoard = on - 1;
+          }
+        }
+      }
+      ledBoards.splice(b, 1);
+      if (!ledBoards.length) delete state.ledBoards;
+      unfoldFrom("led", b);
+      persist();
+      render();
+      if (orphans) flash("err", `${plural(orphans, "lamp")} ${orphans === 1 ? "was" : "were"} on LED board ${b + 1}. Pick a new pin or channel for ${orphans === 1 ? "it" : "them"}.`);
+    });
+    const actions = document.createElement("div");
+    actions.className = "row-actions";
+    actions.append(remove);
+    header.append(actions);
+
+    // Boards already on its pins: a turnout board (always 0x40) and the other LED boards.
+    const sda = String(ledBoard.sda || "").toUpperCase();
+    const scl = String(ledBoard.scl || "").toUpperCase();
+    const mates = new Map();
+    for (const bus of i2cBuses(state)) {
+      if (bus.sda !== sda || bus.scl !== scl) continue;
+      if (bus.pca !== null) mates.set(TURNOUT_PCA_ADDRESS, `PCA9685 ${bus.pca + 1}, turnouts`);
+      for (const i of bus.leds) if (i !== b) mates.set(ledBoards[i].address, `LED board ${i + 1}`);
+    }
+    const fields = document.createElement("div");
+    fields.className = "fields";
+    fields.append(
+      field("SDA pin", sda, (v) => {
+        ledBoard.sda = v;
+        persist();
+        render();
+      }, { select: i2cPinChoices(ledBoard.sda), hint: "Data pin. Boards with the same pins share one bus." }),
+      field("SCL pin", scl, (v) => {
+        ledBoard.scl = v;
+        persist();
+        render();
+      }, { select: i2cPinChoices(ledBoard.scl), hint: "Clock pin." }),
+      field("Address", ledBoard.address, (v) => {
+        ledBoard.address = v;
+        persist();
+        render();
+      }, {
+        select: PCA_ADDRESSES.map((address) => ({ value: address, label: mates.has(address) ? `${address} (${mates.get(address)})` : address })),
+        hint: "Set by the A0, A1 and A2 links on the board. None bridged is 0x40, which a turnout board on the same pins already uses.",
+      }),
+    );
+    card.append(header, fields);
+    el.ledBoardsList.append(card);
+  });
+
+  const add = document.createElement("button");
+  add.type = "button";
+  add.textContent = "Add LED board";
+  add.addEventListener("click", () => {
+    // On the first bus there is, at its first free address; else on its own pins.
+    const bus = i2cBuses(state)[0];
+    const board = bus ? { sda: bus.sda, scl: bus.scl } : { sda: "", scl: "" };
+    if (!bus) {
+      const used = usedPins();
+      board.sda = used.has("GPIO21") ? nextServoPin() : "GPIO21";
+      used.add(board.sda);
+      board.scl = used.has("GPIO22") ? PULLUP_PINS.find((pin) => !used.has(pin) && !STRAPPING_PINS.has(pin)) || "GPIO22" : "GPIO22";
+    }
+    const taken = new Set([...(bus?.pca !== null && bus ? [TURNOUT_PCA_ADDRESS] : []), ...(bus?.leds || []).map((i) => ledBoards[i].address)]);
+    board.address = PCA_ADDRESSES.find((address) => !taken.has(address)) || PCA_ADDRESSES[0];
+    state.ledBoards = [...ledBoards, board];
+    persist();
+    render();
+  });
+  const row = document.createElement("div");
+  row.className = "add-board";
+  row.append(add, hintEl("Up to 16 lamps on each board. It shares the I2C pins of the boards already here, at its own address."));
+  el.ledBoardsList.append(row);
 }
 
 function renderPoints() {
@@ -1940,19 +2062,42 @@ function renderLampRow(mast, lampIndex, gpio) {
   const detail = document.createElement("div");
   detail.className = "lamp-detail";
   if (gpio) {
+    // ESP pins, then each LED board's free channels.
     const pin = document.createElement("select");
     pin.setAttribute("aria-label", "Lamp pin");
-    for (const option of pinChoices()) {
+    const current = lampValue(lamp);
+    const option = (choice) => {
       const item = document.createElement("option");
-      item.value = option.value;
-      item.textContent = option.label;
-      if (option.value === lamp.pin) item.selected = true;
-      pin.append(item);
+      item.value = choice.value;
+      item.textContent = choice.label;
+      if (choice.value === current) item.selected = true;
+      return item;
+    };
+    const espPins = pinChoices();
+    if (current && lampBoard(lamp) === null && !espPins.some((choice) => choice.value === current)) espPins.push({ value: current, label: current });
+    const groups = new Map();
+    for (const choice of ledChannelChoices(state, current)) {
+      if (!groups.has(choice.group)) groups.set(choice.group, []);
+      groups.get(choice.group).push(choice);
+    }
+    if (groups.size) {
+      const esp = document.createElement("optgroup");
+      esp.label = "ESP pins";
+      esp.append(...espPins.map(option));
+      pin.append(esp);
+      for (const [label, choices] of groups) {
+        const group = document.createElement("optgroup");
+        group.label = label;
+        group.append(...choices.map(option));
+        pin.append(group);
+      }
+    } else {
+      pin.append(...espPins.map(option));
     }
     pin.addEventListener("input", () => {
-      lamp.pin = pin.value;
+      setLampValue(lamp, pin.value);
       persist();
-      updatePreview();
+      render();
     });
     detail.append(pin);
   } else {
@@ -2246,7 +2391,7 @@ function renderSignals() {
         mast.mode = v === "gpio" ? "gpio" : "addressable";
         if (mast.mode === "gpio") {
           for (const lamp of mast.lamps) {
-            if (!lamp.pin) lamp.pin = nextServoPin();
+            if (!lamp.pin && lampBoard(lamp) === null) setLampValue(lamp, nextLampPlace());
           }
         }
         persist();
@@ -2257,10 +2402,21 @@ function renderSignals() {
           { value: "gpio", label: "Individual LEDs" },
         ],
         hint: gpio
-          ? "Each lamp is one GPIO. The LED’s colour is whatever you wired."
+          ? "Each lamp is one ESP pin or one LED board channel. The LED’s colour is whatever you wired."
           : "This mast has its own WS2812B strip. The lowest lamp is LED 0.",
       })
     );
+    if (gpio) {
+      fields.append(field("Common anode", mast.commonAnode === true, (v) => {
+        if (v) mast.commonAnode = true;
+        else delete mast.commonAnode;
+        persist();
+        updatePreview();
+      }, {
+        checkbox: true,
+        hint: "Tick if the LEDs share their + wire, so each lamp's wire goes to its pin or channel through a resistor. Leave it unticked if they share the − wire (common cathode).",
+      }));
+    }
     if (!gpio) {
       fields.append(
         field("Data pin", mast.pin, (v) => {
@@ -2283,7 +2439,7 @@ function renderSignals() {
     const lampHint = document.createElement("p");
     lampHint.className = "hint";
     lampHint.textContent = gpio
-      ? "Top of the mast first. Each lamp has its own pin."
+      ? "Top of the mast first. Each lamp has its own ESP pin or LED board channel."
       : "Top of the mast first. The strip starts at the lowest lamp, LED 0. A lamp can be several LEDs, such as a three-LED route indicator.";
     const addLamp = document.createElement("button");
     addLamp.type = "button";
@@ -2292,11 +2448,9 @@ function renderSignals() {
       const used = new Set(mast.lamps.map((lamp) => lamp.name));
       let number = mast.lamps.length + 1;
       while (used.has(`Lamp ${number}`)) number += 1;
-      mast.lamps.push({
-        name: `Lamp ${number}`,
-        count: 1,
-        pin: gpio ? nextServoPin() : "",
-      });
+      const lamp = { name: `Lamp ${number}`, count: 1, pin: "" };
+      if (gpio) setLampValue(lamp, nextLampPlace());
+      mast.lamps.push(lamp);
       syncAspectCells(mast);
       persist();
       render();
@@ -2660,7 +2814,7 @@ function addItems({ sensors = [], turnouts = [], masts = [] } = {}) {
     const entry = { ...mast, topic: partTopic(state, "signal", mast.name), topicCustom: false, mode: mast.mode || "addressable", pin: "", numLeds: leds };
     state.signals.masts.push(entry);
     // Individual LEDs get a pin each, one at a time so each sees the last as used.
-    if (entry.mode === "gpio") for (const lamp of entry.lamps) lamp.pin = nextServoPin();
+    if (entry.mode === "gpio") for (const lamp of entry.lamps) setLampValue(lamp, nextLampPlace());
     else entry.pin = nextServoPin();
   }
 }
@@ -2672,7 +2826,7 @@ function safeOutputPins() {
 }
 
 function renderLogic() {
-  renderLogicPage(el.logicPage, { config: state, field, hintEl, persist, render, showView, flash, pinChoices, freePinChoices, blockPinChoices, mastPicture, addItems, safeOutputPins, refresh: updatePreview });
+  renderLogicPage(el.logicPage, { config: state, field, hintEl, persist, render, showView, flash, pinChoices, freePinChoices, blockPinChoices, ledChannelChoices: (current) => ledChannelChoices(state, current), mastPicture, addItems, safeOutputPins, refresh: updatePreview });
 }
 
 function render() {
@@ -2684,6 +2838,7 @@ function render() {
   renderSignalsBudget();
   renderPoints();
   renderSignals();
+  renderLedBoards();
   renderLogic();
   updatePreview();
 }

@@ -141,7 +141,7 @@
             <header class="view-head">
               <div>
                 <h2>Signal Masts</h2>
-                <p>Each mast is its own LED strip, or one pin per lamp. List its lamps from the top down, then set what each aspect shows.</p>
+                <p>Each mast is its own LED strip, or one ESP pin or LED board channel per lamp. List its lamps from the top down, then set what each aspect shows.</p>
               </div>
               <div class="view-actions">
                 <button type="button" id="btn-add-mast" class="primary">Add mast</button>
@@ -150,6 +150,11 @@
             <p id="signals-budget" class="pin-budget"></p>
             <div id="signals-list"></div>
             <p id="signals-empty" class="empty" hidden>No signal masts yet. Skip this if the board has no signals.</p>
+            <div class="boards-section" id="led-boards-card">
+              <h3>LED boards (PCA9685)</h3>
+              <p class="card-copy">A PCA9685 lights up to 16 lamps on masts with individual LEDs, for when the ESP runs out of pins. It runs at 1 kHz so dimmed lamps do not flicker, which makes it a board of its own, apart from the turnouts' boards; it can still share their SDA and SCL pins. Pick a lamp's channel in its pin list.</p>
+              <div id="led-boards-list"></div>
+            </div>
             <aside class="note" id="cats-template-note">
               <p>Using CATS, or the signal masts in the JMRI file from the Download page? JMRI needs the CATS signal template once for them. <a href="#cats-template" data-goto="yaml" data-scroll="cats-template">Get it on the Download page</a>.</p>
             </aside>

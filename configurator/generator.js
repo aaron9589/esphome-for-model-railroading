@@ -85,8 +85,9 @@ function pcaInUse(config) {
 
 /**
  * The I2C buses this board drives, in order: each PCA9685 board in use, then
- * each pair of expander pins not already a bus. Each bus lists its PCA9685
- * board (`pca`, or null) and its expanders (indexes into config.expanders).
+ * each pair of LED board or expander pins not already a bus. Each bus lists
+ * its PCA9685 turnout board (`pca`, or null), its LED boards (`leds`, indexes
+ * into config.ledBoards) and its expanders (indexes into config.expanders).
  * An expander that shares a board with no turnouts uses that board's pins as
  * its own bus. One that shares a board that does not exist is left off (a
  * validation error).
@@ -96,9 +97,20 @@ function i2cBuses(config) {
   const pcaBoards = pcaBoardsOf(config);
   if (pcaInUse(config)) {
     pcaBoards.forEach((pcaBoard, i) => {
-      buses.push({ sda: String(pcaBoard.sda || "").toUpperCase(), scl: String(pcaBoard.scl || "").toUpperCase(), pca: i, expanders: [] });
+      buses.push({ sda: String(pcaBoard.sda || "").toUpperCase(), scl: String(pcaBoard.scl || "").toUpperCase(), pca: i, leds: [], expanders: [] });
     });
   }
+  // LED boards join a bus on the same pins, or start their own.
+  ledBoardsOf(config).forEach((ledBoard, i) => {
+    const sda = String(ledBoard.sda || "").toUpperCase();
+    const scl = String(ledBoard.scl || "").toUpperCase();
+    let bus = buses.find((b) => b.sda === sda && b.scl === scl);
+    if (!bus) {
+      bus = { sda, scl, pca: null, leds: [], expanders: [] };
+      buses.push(bus);
+    }
+    bus.leds.push(i);
+  });
   (config.expanders || []).forEach((expander, i) => {
     let bus = expander.bus ? buses.find((b) => b.pca === expander.bus - 1) : null;
     if (!bus) {
@@ -108,7 +120,7 @@ function i2cBuses(config) {
       const scl = String(pins.scl || "").toUpperCase();
       bus = buses.find((b) => b.sda === sda && b.scl === scl);
       if (!bus) {
-        bus = { sda, scl, pca: null, expanders: [] };
+        bus = { sda, scl, pca: null, leds: [], expanders: [] };
         buses.push(bus);
       }
     }
@@ -119,6 +131,72 @@ function i2cBuses(config) {
 
 function expanderId(index) {
   return `mcp23017_${index + 1}`;
+}
+
+// LED boards: PCA9685 boards that drive signal lamps (config.ledBoards, apart
+// from the turnouts' boards). They run at 1 kHz, where dimmed LEDs do not
+// flicker; a turnout board runs at 50 Hz for its servos. Boards on the same
+// SDA and SCL pins share one I2C bus, each at its own address; a turnout board
+// is always 0x40. A lamp on one stores `ledBoard` (its index) and `channel`
+// (0-15) in place of `pin`.
+const PCA_ADDRESSES = Object.freeze(["0x40", "0x41", "0x42", "0x43", "0x44", "0x45", "0x46", "0x47"]);
+const TURNOUT_PCA_ADDRESS = "0x40";
+const LED_PCA_FREQUENCY = "1000Hz";
+
+function ledBoardsOf(config) {
+  return Array.isArray(config?.ledBoards) ? config.ledBoards : [];
+}
+
+function ledBoardId(index) {
+  return `led_pca9685_${index + 1}`;
+}
+
+/** The LED board a lamp is on (its index), or null for an ESP pin. */
+function lampBoard(lamp) {
+  return Number.isInteger(lamp?.ledBoard) && lamp.ledBoard >= 0 ? lamp.ledBoard : null;
+}
+
+/** Where a lamp is wired, in words: its ESP pin, or its LED board and channel. */
+function lampPlace(lamp) {
+  const b = lampBoard(lamp);
+  return b === null ? String(lamp?.pin || "").toUpperCase() : `LED board ${b + 1}, channel ${lamp.channel}`;
+}
+
+// A lamp's place as one value for a pin picker: its ESP pin, or led:<board>:<channel>.
+function lampValue(lamp) {
+  const b = lampBoard(lamp);
+  return b === null ? String(lamp?.pin || "").toUpperCase() : `led:${b}:${lamp.channel}`;
+}
+
+function setLampValue(lamp, value) {
+  const on = /^led:(\d+):(\d+)$/.exec(String(value || ""));
+  if (on) {
+    lamp.ledBoard = Number(on[1]);
+    lamp.channel = Number(on[2]);
+    lamp.pin = "";
+  } else {
+    delete lamp.ledBoard;
+    delete lamp.channel;
+    lamp.pin = String(value || "").toUpperCase();
+  }
+}
+
+// Each LED board's channels no lamp uses (and `current`, a lamp's own place),
+// as pin picker choices: [{ value, label, group }].
+function ledChannelChoices(config, current = "") {
+  const taken = new Set();
+  for (const mast of config?.signals?.masts || []) {
+    if (mast.mode !== "gpio") continue;
+    for (const lamp of mast.lamps || []) if (lampBoard(lamp) !== null) taken.add(lampValue(lamp));
+  }
+  const choices = [];
+  ledBoardsOf(config).forEach((_, b) => {
+    for (let channel = 0; channel < 16; channel += 1) {
+      const value = `led:${b}:${channel}`;
+      if (value === current || !taken.has(value)) choices.push({ value, label: `LED board ${b + 1}, channel ${channel}`, group: `LED board ${b + 1}` });
+    }
+  });
+  return choices;
 }
 
 // The Logic page (docs/field-logic-spec.md) is stored in config.logic. A board
@@ -493,6 +571,18 @@ function normalizeConfig(config) {
     scl: String(pcaBoard?.scl || "GPIO22").toUpperCase(),
   }));
   delete config.i2c;
+  if (Array.isArray(config.ledBoards) && config.ledBoards.length) {
+    config.ledBoards = config.ledBoards.map((ledBoard) => {
+      const address = String(ledBoard?.address || "").toLowerCase();
+      return {
+        sda: String(ledBoard?.sda || "GPIO21").toUpperCase(),
+        scl: String(ledBoard?.scl || "GPIO22").toUpperCase(),
+        address: PCA_ADDRESSES.includes(address) ? address : String(ledBoard?.address || "0x41"),
+      };
+    });
+  } else {
+    delete config.ledBoards;
+  }
   if (!Array.isArray(config.expanders)) config.expanders = [];
   config.expanders.forEach((expander, i) => {
     // Sensors follow the name as it is tidied, so a half-typed rename (empty,
@@ -573,8 +663,17 @@ function normalizeConfig(config) {
       if (count < 1) count = 1;
       if (count > 32) count = 32;
       lamp.count = mast.mode === "gpio" ? 1 : count;
-      lamp.pin = String(lamp.pin || "").toUpperCase();
+      const onBoard = lampBoard(lamp) !== null;
+      const channel = Number(lamp.channel);
+      lamp.pin = onBoard ? "" : String(lamp.pin || "").toUpperCase();
+      if (onBoard) lamp.channel = Number.isInteger(channel) ? channel : 0;
+      else {
+        delete lamp.ledBoard;
+        delete lamp.channel;
+      }
     }
+    // Only kept when set, so files without it are unchanged.
+    if (mast.commonAnode !== true) delete mast.commonAnode;
     const leds = mast.lamps.reduce((sum, lamp) => sum + lamp.count, 0);
     mast.numLeds = Math.max(leds, 1);
     if (!Array.isArray(mast.aspects)) mast.aspects = [];
@@ -870,6 +969,60 @@ function validateConfig(config) {
     notePin(pin, block.name);
   }
 
+  // The I2C buses: how many, and the pins and addresses on each. Run once,
+  // with the expanders, or with the LED boards when there are no expanders.
+  const ledBoards = ledBoardsOf(config);
+  function checkBuses() {
+    const expanders = config.expanders || [];
+    const buses = i2cBuses(config);
+    const limit = i2cBusLimit(board.module);
+    if (buses.length > limit) {
+      errors.push(ledBoards.length
+        ? `An ESP32 has ${limit} I2C buses, and this board needs ${buses.length}. Put LED boards and expanders on the same SDA and SCL pins as a PCA9685 board, each at its own address.`
+        : `An ESP32 has ${limit} I2C buses, and this board needs ${buses.length}. Put an expander on a PCA9685 board's SDA and SCL pins, or give expanders the same pins.`);
+    }
+    const busPins = new Map();
+    buses.forEach((bus) => {
+      const who = bus.pca !== null ? `PCA9685 ${bus.pca + 1}` : bus.leds.length ? `LED board ${bus.leds[0] + 1}` : expanders[bus.expanders[0]].name;
+      if (bus.expanders.length > MAX_EXPANDERS_PER_BUS) {
+        errors.push(`${bus.expanders.length} expanders share the I2C bus on ${bus.sda} and ${bus.scl}. One bus takes ${MAX_EXPANDERS_PER_BUS} at most.`);
+      }
+      const seen = new Map();
+      for (const i of bus.expanders) {
+        const expander = expanders[i];
+        if (seen.has(expander.address)) {
+          errors.push(`${seen.get(expander.address)} and ${expander.name} are both at ${expander.address} on the same I2C bus. Set different A0-A2 links on one of them.`);
+        } else {
+          seen.set(expander.address, expander.name);
+        }
+      }
+      // PCA9685 boards on one bus each need their own address. A turnout board is 0x40.
+      const boards = new Map(bus.pca !== null ? [[TURNOUT_PCA_ADDRESS, `PCA9685 ${bus.pca + 1}`]] : []);
+      for (const i of bus.leds) {
+        const address = String(ledBoards[i].address || "");
+        if (boards.has(address)) {
+          errors.push(`${boards.get(address)} and LED board ${i + 1} are both at ${address} on the I2C bus on ${bus.sda} and ${bus.scl}. Set LED board ${i + 1}'s address links to another address.`);
+        } else {
+          boards.set(address, `LED board ${i + 1}`);
+        }
+      }
+      for (const [role, pin] of [["SDA", bus.sda], ["SCL", bus.scl]]) {
+        const other = busPins.get(pin);
+        // Two PCA9685 boards on one pin is the turnouts' GPIO clash warning.
+        if (other && (other.pca === null || bus.pca === null)) {
+          errors.push(`${pin} is on two I2C buses (${other.who} and ${who}). ${bus.expanders.length && !bus.leds.length ? "An expander" : "A board"} that shares a bus must use both of its pins.`);
+        } else if (!other) {
+          busPins.set(pin, { who, pca: bus.pca });
+        }
+        // PCA9685 pins are checked with the turnouts.
+        if (bus.pca !== null) continue;
+        const issue = outputPinProblem(pin, `${who} ${role}`, "I2C");
+        if (issue) errors.push(`${issue}.`);
+        else notePin(pin, `${who} I2C`);
+      }
+    });
+  }
+
   const expanderErrors = errors.length;
   if (expanders.length) {
     const names = new Set();
@@ -884,41 +1037,7 @@ function validateConfig(config) {
         errors.push(`${expander.name} shares PCA9685 ${expander.bus}'s I2C pins, but there is no PCA9685 ${expander.bus} on the Turnouts page. Give the expander its own SDA and SCL pins.`);
       }
     });
-    const buses = i2cBuses(config);
-    const limit = i2cBusLimit(board.module);
-    if (buses.length > limit) {
-      errors.push(`An ESP32 has ${limit} I2C buses, and this board needs ${buses.length}. Put an expander on a PCA9685 board's SDA and SCL pins, or give expanders the same pins.`);
-    }
-    const busPins = new Map();
-    buses.forEach((bus, b) => {
-      const who = bus.pca !== null ? `PCA9685 ${bus.pca + 1}` : expanders[bus.expanders[0]].name;
-      if (bus.expanders.length > MAX_EXPANDERS_PER_BUS) {
-        errors.push(`${bus.expanders.length} expanders share the I2C bus on ${bus.sda} and ${bus.scl}. One bus takes ${MAX_EXPANDERS_PER_BUS} at most.`);
-      }
-      const seen = new Map();
-      for (const i of bus.expanders) {
-        const expander = expanders[i];
-        if (seen.has(expander.address)) {
-          errors.push(`${seen.get(expander.address)} and ${expander.name} are both at ${expander.address} on the same I2C bus. Set different A0-A2 links on one of them.`);
-        } else {
-          seen.set(expander.address, expander.name);
-        }
-      }
-      for (const [role, pin] of [["SDA", bus.sda], ["SCL", bus.scl]]) {
-        const other = busPins.get(pin);
-        // Two PCA9685 boards on one pin is the turnouts' GPIO clash warning.
-        if (other && (other.pca === null || bus.pca === null)) {
-          errors.push(`${pin} is on two I2C buses (${other.who} and ${who}). An expander that shares a bus must use both of its pins.`);
-        } else if (!other) {
-          busPins.set(pin, { who, pca: bus.pca });
-        }
-        // PCA9685 pins are checked with the turnouts.
-        if (bus.pca !== null) continue;
-        const issue = outputPinProblem(pin, `${who} ${role}`, "I2C");
-        if (issue) errors.push(`${issue}.`);
-        else notePin(pin, `${who} I2C`);
-      }
-    });
+    checkBuses();
   }
 
   linkSince(errors, expanderErrors, { view: "blocks", part: "expanders-card" });
@@ -991,6 +1110,17 @@ function validateConfig(config) {
     }
   }
 
+  const ledBoardErrors = errors.length;
+  if (ledBoards.length) {
+    ledBoards.forEach((ledBoard, i) => {
+      if (!PCA_ADDRESSES.includes(String(ledBoard.address || ""))) {
+        errors.push(`LED board ${i + 1} address ${ledBoard.address} is not 0x40 to 0x47. The A0-A2 links on the board set it.`);
+      }
+    });
+    if (!(config.expanders || []).length) checkBuses();
+  }
+  linkSince(errors, ledBoardErrors, { view: "signals", part: "led-boards-card" });
+
   const signals = config.signals || {};
   const masts = signals.masts || [];
   if (masts.length) {
@@ -1004,6 +1134,7 @@ function validateConfig(config) {
         }
       }
     }
+    const ledChannels = new Map();
     for (const mast of masts) {
       const seen = new Map();
       for (const aspect of mast.aspects || []) {
@@ -1021,6 +1152,21 @@ function validateConfig(config) {
       }
       if (mastMode(mast, signals) === "gpio") {
         for (const lamp of mast.lamps || []) {
+          const b = lampBoard(lamp);
+          if (b !== null) {
+            const channel = Number(lamp.channel);
+            const owner = `${mast.name} ${lamp.name}`;
+            if (b >= ledBoards.length) {
+              errors.push(`Mast "${mast.name}" lamp "${lamp.name || "Lamp"}" is on LED board ${b + 1}, which is not on the Signal Masts page. Pick another pin or channel.`);
+            } else if (!Number.isInteger(channel) || channel < 0 || channel > 15) {
+              errors.push(`Mast "${mast.name}" lamp "${lamp.name || "Lamp"}": an LED board channel is 0 to 15.`);
+            } else if (ledChannels.has(lampValue(lamp))) {
+              errors.push(`LED board ${b + 1} channel ${channel} is used by "${ledChannels.get(lampValue(lamp))}" and "${owner}". Each channel lights one lamp.`);
+            } else {
+              ledChannels.set(lampValue(lamp), owner);
+            }
+            continue;
+          }
           const pin = String(lamp.pin || "").toUpperCase();
           const issue = signalPinProblem(pin, "Output pin");
           if (issue) {
@@ -1582,7 +1728,12 @@ function signalsForBlob(signals) {
       name: mast.name,
       topic: mast.topic,
       topicCustom: !!mast.topicCustom,
-      lamps: (mast.lamps || []).map(({ name, count, pin }) => ({ name, count, pin: pin || "" })),
+      lamps: (mast.lamps || []).map((lamp) => ({
+        name: lamp.name,
+        count: lamp.count,
+        pin: lamp.pin || "",
+        ...(lampBoard(lamp) !== null ? { ledBoard: lamp.ledBoard, channel: lamp.channel } : {}),
+      })),
       aspects: (mast.aspects || []).map((aspect) => ({
         label: aspect.label,
         states: aspect.states.map((state) => String(state ?? "")),
@@ -1592,6 +1743,7 @@ function signalsForBlob(signals) {
       mode: mast.mode,
       pin: mast.pin,
       numLeds: mast.numLeds,
+      ...(mast.commonAnode === true ? { commonAnode: true } : {}),
     })),
   };
 }
@@ -1797,13 +1949,24 @@ function emitSignalLights(lines, masts) {
   emitGpioLights(lines, gpio);
 }
 
+// A lamp on an ESP pin or an LED board's channel. Common anode LEDs light
+// when the output goes low, so their outputs are inverted.
 function emitGpioOutputs(lines, masts) {
   for (const mast of masts) {
     (mast.lamps || []).forEach((lamp, index) => {
-      lines.push("  - platform: ledc");
-      lines.push(`    id: ${mast.id}_lamp_${index}_output`);
-      lines.push(`    pin: ${String(lamp.pin || "").toUpperCase()}`);
-      lines.push("    frequency: 1000Hz");
+      const b = lampBoard(lamp);
+      if (b === null) {
+        lines.push("  - platform: ledc");
+        lines.push(`    id: ${mast.id}_lamp_${index}_output`);
+        lines.push(`    pin: ${String(lamp.pin || "").toUpperCase()}`);
+        lines.push("    frequency: 1000Hz");
+      } else {
+        lines.push("  - platform: pca9685");
+        lines.push(`    id: ${mast.id}_lamp_${index}_output`);
+        lines.push(`    pca9685_id: ${ledBoardId(b)}`);
+        lines.push(`    channel: ${Number(lamp.channel)}`);
+      }
+      if (mast.commonAnode === true) lines.push("    inverted: true");
     });
   }
 }
@@ -2173,6 +2336,10 @@ function generateYaml(config) {
       expanders: config.expanders.map(({ name, bus, sda, scl, address }) => (
         bus ? { name, bus, address } : { name, sda, scl, address })),
     } : {}),
+    // Only when there are some, as for expanders.
+    ...(ledBoardsOf(config).length ? {
+      ledBoards: ledBoardsOf(config).map(({ sda, scl, address }) => ({ sda, scl, address })),
+    } : {}),
     signals: signalsForBlob(config.signals),
   };
   const logicBlob = logicForBlob(config.logic);
@@ -2353,6 +2520,16 @@ function generateYaml(config) {
     lines.push("  ota: false");
   }
   const buses = i2cBuses(config);
+  const ledBoards = ledBoardsOf(config);
+  // Each LED board at 1 kHz, at its address, on its bus.
+  const emitLedBoards = (bus, b) => {
+    for (const i of bus.leds) {
+      lines.push(`  - id: ${ledBoardId(i)}`);
+      if (buses.length > 1) lines.push(`    i2c_id: i2c_${b + 1}`);
+      lines.push(`    address: ${ledBoards[i].address}`);
+      lines.push(`    frequency: ${LED_PCA_FREQUENCY}`);
+    }
+  };
   if (buses.length === 1) {
     // One bus needs no ids.
     lines.push("");
@@ -2360,13 +2537,21 @@ function generateYaml(config) {
     lines.push(`  sda: ${buses[0].sda}`);
     lines.push(`  scl: ${buses[0].scl}`);
     lines.push("  scan: true");
-    if (buses[0].pca !== null) {
+    if (buses[0].pca !== null && !ledBoards.length) {
       lines.push("");
       lines.push("pca9685:");
       lines.push("  frequency: 50Hz");
+    } else if (buses[0].pca !== null || ledBoards.length) {
+      lines.push("");
+      lines.push("pca9685:");
+      if (buses[0].pca !== null) {
+        lines.push(`  - id: pca9685_${buses[0].pca + 1}`);
+        lines.push("    frequency: 50Hz");
+      }
+      emitLedBoards(buses[0], 0);
     }
   } else if (buses.length > 1) {
-    // Each PCA9685 is on its own pins, so each gets its own I2C bus.
+    // Each PCA9685 turnout board is on its own pins, so each gets its own I2C bus.
     lines.push("");
     lines.push("i2c:");
     buses.forEach((bus, b) => {
@@ -2375,14 +2560,16 @@ function generateYaml(config) {
       lines.push(`    scl: ${bus.scl}`);
       lines.push("    scan: true");
     });
-    if (buses.some((bus) => bus.pca !== null)) {
+    if (buses.some((bus) => bus.pca !== null || bus.leds.length)) {
       lines.push("");
       lines.push("pca9685:");
       buses.forEach((bus, b) => {
-        if (bus.pca === null) return;
-        lines.push(`  - id: pca9685_${bus.pca + 1}`);
-        lines.push(`    i2c_id: i2c_${b + 1}`);
-        lines.push("    frequency: 50Hz");
+        if (bus.pca !== null) {
+          lines.push(`  - id: pca9685_${bus.pca + 1}`);
+          lines.push(`    i2c_id: i2c_${b + 1}`);
+          lines.push("    frequency: 50Hz");
+        }
+        emitLedBoards(bus, b);
       });
     }
   }
@@ -2533,7 +2720,8 @@ function generateYaml(config) {
       lines.push(`  - platform: ${usePca ? "pca9685" : "ledc"}`);
       lines.push(`    id: ${point.id}_output`);
       if (usePca) {
-        if (pcaBoards.length > 1) lines.push(`    pca9685_id: pca9685_${pcaBoardIndex(point, pcaBoards.length) + 1}`);
+        // Named when there is more than one PCA9685, LED boards included.
+        if (pcaBoards.length > 1 || ledBoardsOf(config).length) lines.push(`    pca9685_id: pca9685_${pcaBoardIndex(point, pcaBoards.length) + 1}`);
         lines.push(`    channel: ${Number(point.channel)}`);
       } else {
         lines.push(`    pin: ${point.servoPin}`);
@@ -2659,6 +2847,14 @@ function generateYaml(config) {
     i2cBusLimit,
     i2cBuses,
     pcaInUse,
+    PCA_ADDRESSES,
+    TURNOUT_PCA_ADDRESS,
+    ledBoardsOf,
+    lampBoard,
+    lampPlace,
+    lampValue,
+    setLampValue,
+    ledChannelChoices,
     sanitizeId,
     uniqueIds,
     entityName,

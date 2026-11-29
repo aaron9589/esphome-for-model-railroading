@@ -271,6 +271,10 @@
     return new Set();
   }
 
+  // A lamp's ESP pin or LED board channel, as one value and in words.
+  const lampValue = (lamp) => (global.EsphomeMr?.lampValue ? global.EsphomeMr.lampValue(lamp || {}) : String(lamp?.pin || ""));
+  const lampPlace = (lamp) => (global.EsphomeMr?.lampPlace ? global.EsphomeMr.lampPlace(lamp || {}) : String(lamp?.pin || ""));
+
   // Every pin this board uses, and how many times, for spotting a shared one.
   function pinUses(config) {
     const uses = new Map();
@@ -278,7 +282,7 @@
     for (const b of list(config?.blocks)) if (!b?.expander) add(b?.gpio);
     if (config?.pca9685 === false) for (const p of list(config?.points)) add(p?.servoPin);
     for (const m of list(config?.signals?.masts)) {
-      if (m?.mode === "gpio") for (const lamp of list(m.lamps)) add(lamp?.pin);
+      if (m?.mode === "gpio") for (const lamp of list(m.lamps)) add(lampValue(lamp));
       else add(m?.pin);
     }
     for (const e of list(config?.logic?.mss?.ends)) { add(e?.pairPin); add(e?.ledPin); }
@@ -367,7 +371,7 @@
         return item;
       }
       item.pins = m.mode === "gpio"
-        ? list(m.lamps).map((lamp, i) => ({ key: `lamp:${i}`, label: TEXT.lampPin(lamp?.name || String(i + 1)), pin: String(lamp?.pin || "") }))
+        ? list(m.lamps).map((lamp, i) => ({ key: `lamp:${i}`, label: TEXT.lampPin(lamp?.name || String(i + 1)), pin: lampValue(lamp), place: lampPlace(lamp) }))
         : [{ key: "data", label: TEXT.dataPin, pin: String(m.pin || "") }];
       if (item.pins.some((p) => !p.pin)) item.problem = "missing";
       else if (item.pins.some((p) => (uses.get(p.pin.toUpperCase()) || 0) > 1)) item.problem = "shared";
@@ -1025,9 +1029,9 @@
       for (const p of at.pins) {
         const f = ctx.field(p.label, p.pin, (v) => {
           if (p.key === "data") m.pin = v;
-          else m.lamps[Number(p.key.split(":")[1])].pin = v;
+          else global.EsphomeMr.setLampValue(m.lamps[Number(p.key.split(":")[1])], v);
           changed(`[data-signal-pin="${p.key}"]`);
-        }, { select: [{ value: "", label: TEXT.pickPin }, ...ctx.freePinChoices(p.pin)] });
+        }, { select: [{ value: "", label: TEXT.pickPin }, ...ctx.freePinChoices(p.pin), ...(p.key === "data" ? [] : list(ctx.ledChannelChoices?.(p.pin)))] });
         f.querySelector("select").dataset.signalPin = p.key;
         pins.append(f);
       }
@@ -1035,7 +1039,10 @@
       const strapping = at.pins.map((p) => p.pin).filter((pin) => /^GPIO(0|2|5|12|15)$/i.test(pin));
       if (strapping.length) box.append(el("p", "mss-warning", TEXT.strapping(strapping.join(", "))));
       if (at.problem === "missing") box.append(el("p", "mss-warning", TEXT.pinMissing));
-      if (at.problem === "shared") box.append(el("p", "mss-warning", TEXT.pinShared(at.pins.find((p) => (pinUses(config).get(p.pin.toUpperCase()) || 0) > 1)?.pin || "")));
+      if (at.problem === "shared") {
+        const shared = at.pins.find((p) => (pinUses(config).get(p.pin.toUpperCase()) || 0) > 1);
+        box.append(el("p", "mss-warning", TEXT.pinShared(shared?.place || shared?.pin || "")));
+      }
       // What it shows: point at one, and the picture shows it.
       box.append(el("p", "hint", TEXT.shows));
       const chips = el("div", "mss-indications");
