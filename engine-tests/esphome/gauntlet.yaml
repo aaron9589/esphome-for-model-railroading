@@ -1573,8 +1573,9 @@ text_sensor:
           const std::string mine = get_mac_address_pretty();
           if (x == mine) {
             // Our own MAC came back. Anything older was a retained message.
+            // After a clash it is our answer coming back: the clash stays shown.
             id(board_owner_heard) = true;
-            id(board_name_check).publish_state("OK");
+            if (!id(board_owner_answered)) id(board_name_check).publish_state("OK");
             return;
           }
           if (x.empty() || !id(board_owner_heard)) return;
