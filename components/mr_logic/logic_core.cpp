@@ -228,6 +228,9 @@ Engine::Engine(const Table &table, const Start &start) : t_(table) {
 }
 
 void Engine::track(uint16_t node) {
+  // A node several rules read is tracked once (identical conditions share one).
+  for (uint16_t m : tracked_)
+    if (m == node) return;
   tracked_.push_back(node);
   const Node &m = t_.nodes[node];
   if (m.kind == Node::ANY)
@@ -245,7 +248,8 @@ size_t Engine::bytes() const {
   size_t n = vec_bytes(rules_) + vec_bytes(res_) + vec_bytes(res_rules_) + vec_bytes(sensors_) + vec_bytes(buttons_) +
              vec_bytes(turnouts_) + vec_bytes(online_) + vec_bytes(remote_values_) + vec_bytes(edges_) +
              vec_bytes(tracked_) + vec_bytes(jmri_shown_) + vec_bytes(display_) + vec_bytes(prev_out_) +
-             vec_bytes(published_) + vec_bytes(ends_) + vec_bytes(pair_group_);
+             vec_bytes(published_) + vec_bytes(ends_) + vec_bytes(pair_group_) + vec_bytes(held_) + vec_bytes(held_since_) +
+             vec_bytes(within_) + vec_bytes(last_at_) + vec_bytes(timed_) + vec_bytes(timed_start_);
   for (const auto &v : res_rules_) n += vec_bytes(v);
   for (const auto &e : ends_)
     n += e.who.capacity() + e.link.capacity() + e.their_link.capacity() + e.published_link.capacity() + 4 * e.block.capacity();

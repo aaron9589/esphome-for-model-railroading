@@ -839,7 +839,7 @@ Spike A built an `mr_logic` external component around the C++ core and compiled 
 - **Moving is polled, not hooked.** Once per scan the component reads `is_running()` on a turnout's two throw scripts, and its `_thrown` global. A throw takes seconds, so a 100 ms poll misses nothing, and the throw scripts need no new hooks for the engine.
 - **Inputs are recorded as they arrive.** Binary sensors and the `mqtt_subscribe` text sensors feed the engine through `add_on_state_callback`, so a pulse between two scans is not lost. ESPHome queues MQTT events to the main loop, so callbacks never run during a scan.
 - **The scan** runs in `loop()` every 100 ms by `millis()`. A late loop runs one scan, not a burst to catch up, and a scan longer than the cycle is logged at `WARN`.
-- **Detectors settled** means every bound sensor has a state. With the 500 ms Debounce that is about half a second after boot. The start-up scan waits for it, or for 3 s at most; a sensor with no state by then counts as occupied.
+- **Detectors settled** means every bound sensor has a state. ESPHome's Debounce (`delayed_on_off`) holds back a sensor's first reading too, so with 500 ms that is about half a second after the sensors' setup. The start-up scan waits for it, or for 3 s at most; a sensor with no state by then counts as occupied.
 - **`_show` is `mode: restart`**, which is safe because the engine writes a mast only when its aspect changes (the `scan-publish-on-change` case).
 
 **The core is compact (work item 2.3b).** The first core (2.3) kept names as strings, looked them up by name, copied the board into the engine, and read the JSON into a tree first: about 350 KB of heap for 200 rules. Now `logic_table.cpp` reads the JSON once, straight into a compiled table (every name once in one string, conditions as a flat array of indices, values as small enums), and the engine refers to that table. Measured on a computer (64-bit, so pointers are twice the ESP32's):
@@ -850,7 +850,7 @@ Spike A built an `mr_logic` external component around the C++ core and compiled 
 | 48 rules, 50 masts | 12.6 KB | 10.5 KB (was 114 KB) | 12.2 KB (was 240 KB) | 1.5 µs (was 39 µs) |
 | 200 rules, 50 masts | 36.9 KB | 29.9 KB (was 347 KB) | 35.8 KB (was 747 KB) | 12.5 µs (was 254 µs) |
 
-An ESP32 with Wi-Fi, MQTT and the web server running typically has 100 to 150 KB of heap free, so a 200-rule board fits with room to spare. The cases and the JS cross-check prove the compact core behaves exactly as before.
+The cases and the JS cross-check prove the compact core behaves exactly as before. Those tables were written by hand; tables a drawn track plan makes are much bigger for their rules, and on the ESP32 the 200-rule claim made here did not hold (see *On the bench* below).
 
 **Flash and RAM on the ESP32** (ESPHome 2026.10.2, `esphome compile`): the gauntlet board without logic used 53,488 B of static RAM and 1,039,391 B of flash. With the component bound to its sensors, masts and turnout: 53,680 B (+192 B) and 1,081,075 B (+41.7 KB). A 200-rule table adds its JSON string to flash (+34.5 KB) and no static RAM.
 
@@ -900,7 +900,24 @@ mr_logic:
 - **Turnout locks** (work item 2.5b): the fascia buttons' guard, the `CLOSED` / `THROWN` handlers and the latch script read `id(<id>_locked) || id(<id>_field_locked)`, or whichever flag the turnout has; a rule lock works with Disable MQTT too. Each turnout's binding names `remote_locked` (with Remote lock) and `resync` (its latch script, when it can be locked), so the component runs the re-sync on the combined state and the `UNLOCKED` handler only clears `<id>_locked`. A rule-locked turnout's lock report comes from a template `binary_sensor` `<id>_lock_report` (internal) that follows both flags and publishes on each change, plus the on-connect publish; its `Lock` handlers no longer publish it. JMRI XML and the sensor clash check include it, with Remote lock or without.
 - Rule buttons are not generated yet: the component has no binding for them.
 
-**Still to measure on a board** (the spike's hardware half): scan time on the ESP32, the 100 ms loop's jitter while MQTT connects, free heap with about 40 `mqtt_subscribe` text sensors, and the boot order on the bench. The boot order to try: the startup-aspect step (`on_boot` priority -150) runs only while the logic switch is off; the latch scripts (-200) wait until the component's start-up scan has run; the component's setup priority is `DATA`, after the sensors and scripts it reads.
+**On the bench** (F2, #26; 2026-11-29): an ESP32 (rev 3.1, 4 MB) with ESPHome 2026.11.1, running the Field Logic guide's gauntlet (5 rules) with Wi-Fi, MQTT, the web server and the API.
+
+- **Scan time:** 0.7 ms mean, 1.2 ms at most, in steady running; the slowest scan seen, 5.9 ms, was the one just after MQTT connected. The scan is the engine alone; 100 ms leaves room for any board that fits.
+- **Jitter while MQTT connects:** the connect holds the loop up for about 110 ms once (ESPHome warns that `mqtt took a long time`), so one scan comes 145-200 ms after the last; it runs once, not twice to catch up. In steady running the gap between scans is 113-114 ms at most.
+- **Free heap:** 161 KB with 4 `mqtt_subscribe` text sensors; 153 KB with 44, so about 200 B each, and 141 KB at its lowest while 40 retained messages came in at connect. Static RAM rose 4.5 KB for the 40.
+- **Boot order:** the start-up scan runs about 0.1 s after the component's setup, before Wi-Fi has even connected, so every retained JMRI command and Release is heard after it, and the field locks are already set. The servo's saved-position move (-200) and the masts' stop aspect come in the same pass.
+- **Big tables** (the core read on the chip, beside the gauntlet; lines of blocks with a signal each way, and the 18-block station of `test/plan-station.js`):
+
+| Table | Rules | JSON | Read in | Heap kept | Lowest free | Mean / max scan |
+|---|---|---|---|---|---|---|
+| Line of 10 blocks | 64 | 19.6 KB | 43 ms | 27 KB | 133 KB | 1.0 / 2.6 ms |
+| Line of 20 blocks | 144 | 43.9 KB | 106 ms | 66 KB | 73 KB | 2.4 / 4.2 ms |
+| Station, 18 blocks, 10 signals, 8 turnouts | 140 | 61.6 KB | 126 ms | 51 KB | 88 KB | 1.3 / 2.8 ms |
+| Line of 27 blocks | 200 | 61.0 KB | 153 ms | 76 KB | 68 KB | 3.7 / 5.8 ms |
+| Line of 32 blocks | 240 | 73.2 KB | 192 ms | 101 KB | 45 KB | 4.7 / 6.7 ms |
+| Line of 36 blocks | 272 | 82.9 KB | runs out of memory | | | |
+
+  Before identical conditions shared one node (F2), the station and the line of 20 blocks ran out of memory while the table was read (the line of 15, about 100 rules, was the biggest to start). A station's routes repeat the same few conditions: 1,167 nodes, 173 of them different. Each node is 36 bytes in the table and 16 in the engine, and the node array doubled as it grew. A board that runs out of memory at boot restarts, and after ten tries ESPHome's safe mode keeps it at Wi-Fi and OTA only, with no detectors and no MQTT. So **the configurator refuses a rule table over 64 KB** (an error on the Logic page), which leaves the station and 200 rules, and room for a bigger board's own entities.
 
 ## Stored format
 
