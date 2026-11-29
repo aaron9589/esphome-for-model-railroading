@@ -106,6 +106,9 @@ mqtt:
     payload: INACTIVE
     retain: true
   on_connect:
+    - wait_until:
+        condition: mqtt.connected
+        timeout: 5s
     - mqtt.publish:
         topic: trains/track/sensor/Left
         payload: !lambda |-
