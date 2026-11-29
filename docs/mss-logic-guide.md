@@ -80,7 +80,7 @@ A signal is named for the end its trains are heading to: **Signal 1 to B** is se
 
 2. Click **Make the module**. The sensors and signals are added on their pages, each on a free pin, and the page goes on to **Wire it**.
 
-Nothing is added to the board until you click **Make the module**, so try boards in and out as much as you like first. Each card has **Remove**, and a Complex cascade has **Flip**. Drag a card to move it, or onto **Drop a board here to take it out of the module**. **Start again** empties the module. A module you change after making it is made again when you click **Make the module** (only its new parts are added).
+Nothing is added to the board until you click **Make the module**, so try boards in and out as much as you like first. Each card has **Remove**, and a Complex cascade has **Flip**. Boards on different lines stand side by side, so a board on the upper line sits beside the Complex cascade, not after it. Drag a card to move it, or onto **Drop a board here to take it out of the module**. **Start again** empties the module. A module you change after making it is made again when you click **Make the module** (only its new parts are added).
 
 On **East**, build the passing siding from two Complex cascades:
 
@@ -106,7 +106,7 @@ Neither West nor East needs this, but a module with a siding that goes nowhere, 
 | **Line stops** | The line stops there, at a buffer stop: a stub siding, or a terminus | A new line starts there, at a buffer stop: a stub siding facing the other way |
 | **Own end** | The line leaves the module by an end of its own, **C** (then D, and so on): a branch | A new line comes in there, by an end of its own |
 
-For a stub siding, drag a **Complex cascade** onto the module, then **Line stops** onto the diverging line, after it. The picture draws a red buffer stop where the siding stops. For a branch, drop **Own end** there instead: the diverging line leaves by **End C**. End C has its own Pair button and LED in **Wire it**, its own pretend neighbour in **Try it**, and pairs at a meet like ends A and B.
+For a stub siding, drag a **Complex cascade** onto the module, then **Line stops** onto the diverging line, after it. The page puts the **2. Line stops** card on the upper line, beside the Complex cascade, and the picture draws a red buffer stop where the siding stops. For a branch, drop **Own end** there instead: the diverging line leaves by **End C**. End C has its own Pair button and LED in **Wire it**, its own pretend neighbour in **Try it**, and pairs at a meet like ends A and B.
 
 Each line end has **Flip** and **Remove** on its card. A new line needs a board on it, so a line started with nothing on it yet says *A line has no MSS board on it*, and **Make the module** waits until you drop one there. In **Try it**, a train run into a stub siding stops at the buffer stop and stands there until you click its block.
 
@@ -124,7 +124,7 @@ For each part, the panel says how to wire it and which pin it is on:
 - **An IR (optical) sensor** at the block boundary: its output to the pin, its GND to GND. It sees any car standing there, powered or not.
 - **The points' servo**: plugged into its channel of the PCA9685 board.
 - **The end's Pair button** (optional): a push button between the pin and GND, beside the end. The board's web page has a Pair button too.
-- **The end's LED** (optional): an LED and a resistor (about 330 Ω) from the pin to GND, beside the end. It shows whether the end is paired.
+- **The end's LED** (optional): an LED and a resistor (about 330 Ω) from the pin to GND, beside the end. It shows whether the end is paired: Step 8 says how to read its blinks.
 
 Change a pin in the list if your wiring differs. **Next part** and **Previous** move along, the list under the panel jumps to any part, and clicking a part on the picture picks it.
 
@@ -205,9 +205,9 @@ Click **Download module card**, then open the file it saves (`<board>-module-car
 
 ![East's module card: its name and Logic version, its two MSS boards, the Ends table with end A's Pair button, and the Sensors, Signals and Turnouts tables saying which board each is on](img/mss-logic/09-module-card.png)
 
-Download the YAML for each board as in the first board guide. **Download JMRI XML** gives JMRI the board's sensors, turnouts and signal masts.
+Download the YAML for each board as in the first board guide. **Download JMRI XML** gives JMRI the board's sensors, turnouts and signal masts. The Field Logic Guide's [In JMRI](field-logic-guide.md#in-jmri) section says how to load it. If you use CATS, tick only **Signal Masts** before you download: CATS makes its own sensors and turnouts.
 
-**Names at a meet.** Every module made from the same MSS boards has the same part names (**Block 1 current**, **Signal 1 to B** and so on). So that two modules never share an MQTT topic, an MSS Logic board puts its own name in each part's topic, after the type: `trains/track/sensor/kiama-east-xnjwjs/Block 1 current`, `trains/track/turnout/kiama-east-xnjwjs/Points 1`, `trains/track/signalmast/kiama-east-xnjwjs/Signal 1 to B`. In JMRI the sensor is `MSkiama-east-xnjwjs/Block 1 current`, and the JMRI file has them all. Rename the board and the topics follow it; a topic you type on a part's page stays as you typed it.
+**Names at a meet.** Every module made from the same MSS boards has the same part names (**Block 1 current**, **Signal 1 to B** and so on). So that two modules never share an MQTT topic, an MSS Logic board puts its own name in each part's topic, after the type: `trains/track/sensor/kiama-east-auqsak/Block 1 current`, `trains/track/turnout/kiama-east-auqsak/Points 1`, `trains/track/signalmast/kiama-east-auqsak/Signal 1 to B`. In JMRI the sensor is `MSkiama-east-auqsak/Block 1 current`, and the JMRI file has them all. Rename the board and the topics follow it; a topic you type on a part's page stays as you typed it.
 
 ---
 
@@ -215,7 +215,8 @@ Download the YAML for each board as in the first board guide. **Download JMRI XM
 
 1. Install each board's YAML, as in the [First Board Setup Guide](first-board-setup-guide.md). Install by USB the first time, or if you changed the board's name.
 2. On each board's web page, check **Logic version** matches the Download page.
-3. Open **MQTTX**, connect to `127.0.0.1:1883` with no username, and subscribe to `trains/#`.
+3. Each board's web page is at `http://<board>.local`, such as `http://kiama-east-auqsak.local`. You need it for the Pair buttons in Step 8.
+4. Open **MQTTX**, connect to `127.0.0.1:1883` with no username, and subscribe to `trains/#`.
 
 Success looks like:
 - Each board is **Online** in ESPHome.
@@ -248,7 +249,7 @@ The end's LED, if you wired one, shows how it is going:
 | Fast blink | a problem: the other side is not heard, does not agree, or refused |
 
 Success looks like:
-- On each board's web page, the end says it is **Paired with** the other and the other is heard.
+- On each board's web page, the **End A state** (or **End B state**) line says **Paired with** the other board, and that it is heard.
 - In MQTTX, West's `trains/track/end/<west>/B/1/Block` and `.../Mast` match what East's signals offer, and East's `.../A/1/...` the same the other way. Put a car in East's **Block 1 current**: West's **Signal 1 to B** should show Stop within a second or two, once the joint's message has crossed.
 - Take East's power off. West's end B no longer hears it, and West's **Signal 1 to B** shows Stop. That is the fail-safe: a neighbour that is not heard counts as occupied.
 
