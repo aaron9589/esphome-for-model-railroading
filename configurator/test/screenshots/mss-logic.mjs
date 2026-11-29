@@ -99,6 +99,8 @@ assert.deepEqual(await page.locator(".mss-presets.is-boards .mss-preset strong")
 assert.deepEqual(await page.locator(".mss-presets.is-samples .mss-preset strong").allInnerTexts(), ["Passing siding", "Two cascades"]);
 assert.match(await page.locator(".mss-drop.is-empty").innerText(), /Drag an MSS board or a sample here/);
 assert.match(await page.locator("#logic-mss").innerText(), /Shared with the boards beside it: always/);
+// The guide: the palette's third group, the two line ends.
+assert.deepEqual(await page.locator(".mss-presets.is-line-ends .mss-preset strong").allInnerTexts(), ["Line stops", "Own end"]);
 await blur(page);
 await shotFromSteps(page, ".mss-palette", "01-pick-empty");
 

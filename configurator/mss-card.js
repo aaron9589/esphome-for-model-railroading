@@ -51,6 +51,14 @@ th, td { text-align: left; padding: 1mm 4mm 1mm 0; border-bottom: 1px solid #bbb
     moduleHeading: "The module",
     moduleBoards: "Its MSS boards, from end A to end B:",
     board: (n, title, turned) => `MSS board ${n}, ${title}${turned ? " (flipped)" : ""}`,
+    // Line ends (not MSS boards), by where they are in the row.
+    moduleWithEnds: "Its MSS boards and line ends, from end A to end B:",
+    lineEnd: Object.freeze({
+      stop: () => "A line stops here, at a buffer stop",
+      stopStarts: () => "A line starts here, at a buffer stop",
+      exit: (end) => `A line leaves the module by end ${end}`,
+      exitStarts: (end) => `A line comes in by end ${end}`,
+    }),
     rowPlace: Object.freeze({
       block: "the block it starts", left: "the block on its end A side", crossover: "its detector, in the block it stands in",
       ir: "the IR sensor", points: "the points",
@@ -146,8 +154,12 @@ th, td { text-align: left; padding: 1mm 4mm 1mm 0; border-bottom: 1px solid #bbb
     const boards = rowOf(config);
     if (boards) {
       const R = global.EsphomeMrMssRow;
-      body.push(`<h2>${esc(TEXT.moduleHeading)}</h2>`, `<p>${esc(TEXT.moduleBoards)}</p>`);
-      body.push(`<ol>${boards.map((node, i) => `<li>${esc(TEXT.board(i + 1, R.TEXT.nodes[node?.node]?.title || node?.node, node?.turned === true))}</li>`).join("")}</ol>`);
+      const withEnds = boards.some((node) => R.isLineEnd(node));
+      body.push(`<h2>${esc(TEXT.moduleHeading)}</h2>`, `<p>${esc(withEnds ? TEXT.moduleWithEnds : TEXT.moduleBoards)}</p>`);
+      const item = (node, i) => (!R.isLineEnd(node) ? TEXT.board(i + 1, R.TEXT.nodes[node?.node]?.title || node?.node, node?.turned === true)
+        : TEXT.lineEnd[`${node.node}${node.turned === true ? "Starts" : ""}`](node.names?.end || ""));
+      // Numbered as on the page: a line end takes a number too.
+      body.push(`<ol>${boards.map((node, i) => `<li>${esc(item(node, i))}</li>`).join("")}</ol>`);
     }
 
     // Ends: the built plant ends, so the names match the YAML.

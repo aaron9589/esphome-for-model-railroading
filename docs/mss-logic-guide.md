@@ -27,6 +27,8 @@ MSS describes a module as a row of standard boards, end A on the left and end B 
 
 A Complex cascade splits a line in two. Flipped, it joins two lines into one. A module can have as many boards as you like, one after another, on any line: a Cascade on the loop of a passing siding, for example.
 
+A line does not have to run from end A to end B. Two **line ends**, which are not MSS boards and have nothing to wire, finish a line on the module: see [A stub siding or a branch](#a-stub-siding-or-a-branch).
+
 > **Screenshot placeholder:** a sketch of the two modules side by side. West: end A, Block 1, IR 1 with a signal each way, Block 2, end B. East: end A, Block 1, Points 1, the main line and the siding, Points 2, Block 3, end B.
 
 At the meet, **West end B meets East end A**.
@@ -49,9 +51,9 @@ Leave the **Sensors**, **Turnouts** and **Signal Masts** pages empty. **Make the
 1. Open the **Logic** page.
 2. Set **Logic** to **MSS Logic**.
 
-The page now shows its steps along the top: **Pick your module**, **Wire it**, **Signals**, **Try it**, **Download** and **Pair**. Only **Pick your module** is open: the others open once the module is made. Under it is an empty module, and the palette: a card for each MSS board, and the samples **Passing siding** and **Two cascades**.
+The page now shows its steps along the top: **Pick your module**, **Wire it**, **Signals**, **Try it**, **Download** and **Pair**. Only **Pick your module** is open: the others open once the module is made. Under it is an empty module, and the palette: a card for each MSS board, the samples **Passing siding** and **Two cascades**, and the two line ends.
 
-![The MSS Logic page on an empty board: the six steps with Pick your module open, an empty module saying Drag an MSS board or a sample here, and the palette with Crossover, Cascade and Complex cascade, then the samples](img/mss-logic/01-pick-empty.png)
+![The MSS Logic page on an empty board: the six steps with Pick your module open, an empty module saying Drag an MSS board or a sample here, and the palette with Crossover, Cascade and Complex cascade, the samples, and the line ends Line stops and Own end](img/mss-logic/01-pick-empty.png)
 
 **Settings**, at the right of the top line, folds the mode card away. It says *Shared with the boards beside it: always*: sharing is always on in this mode, so there is nothing to tick.
 
@@ -94,6 +96,19 @@ East's six signals need more pins than an ESP32 has free for LEDs, so the WS2812
 Success looks like:
 - The page shows **Wire it**, and the steps **Pick your module**, **Wire it**, **Signals** and **Try it** are open.
 - The **Sensors** and **Signal Masts** pages (and on East, **Turnouts**) list the parts, each with a pin.
+
+### A stub siding or a branch
+
+Neither West nor East needs this, but a module with a siding that goes nowhere, or a branch off the module's side, does. The palette's third group, **Line ends**, has two cards:
+
+| Line end | Dropped on a line | Dropped between two lines, or above the top one |
+|---|---|---|
+| **Line stops** | The line stops there, at a buffer stop: a stub siding, or a terminus | A new line starts there, at a buffer stop: a stub siding facing the other way |
+| **Own end** | The line leaves the module by an end of its own, **C** (then D, and so on): a branch | A new line comes in there, by an end of its own |
+
+For a stub siding, drag a **Complex cascade** onto the module, then **Line stops** onto the diverging line, after it. The picture draws a red buffer stop where the siding stops. For a branch, drop **Own end** there instead: the diverging line leaves by **End C**. End C has its own Pair button and LED in **Wire it**, its own pretend neighbour in **Try it**, and pairs at a meet like ends A and B.
+
+Each line end has **Flip** and **Remove** on its card. A new line needs a board on it, so a line started with nothing on it yet says *A line has no MSS board on it*, and **Make the module** waits until you drop one there. In **Try it**, a train run into a stub siding stops at the buffer stop and stands there until you click its block.
 
 ---
 

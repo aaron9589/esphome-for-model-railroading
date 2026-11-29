@@ -401,6 +401,44 @@ assert.deepEqual(await row(), ["complex@0", "stop@1"]);
 await page.click("#logic-mss-start-again");
 await page.click(".mss-confirm button.primary");
 
+// ===== Line ends in Try it: a train into a stub siding, and out by end C ====
+
+// A Complex cascade, a second on its diverging line, the top line a stub siding and the other leaving by end C.
+await page.evaluate(() => {
+  state.logic.mss.row = EsphomeMrMssRow.named([{ node: "complex" }, { node: "complex", line: 1 }, { node: "stop", line: 2 }, { node: "exit", line: 1 }]);
+  persist();
+  render();
+});
+assert.equal(await page.locator("#logic-mss-next").innerText(), "Make the module");
+await page.click("#logic-mss-next");
+assert.deepEqual(await mssProblems(), []);
+await page.click('#logic-step-try');
+assert.equal(await current(), "logic-step-try");
+await page.check("#logic-mss-try-neighbour-C");
+assert.equal(await page.locator(".mss-neighbour-strip").count(), 1, "end C has a pretend neighbour");
+assert.deepEqual(await page.locator("#logic-mss-try-from option").allInnerTexts(), ["End A", "End B", "End C"]);
+// Points 1 thrown, Points 2 closed: out by end C.
+await live.locator('[data-part="Points 1"] circle').click();
+await wait(1000);
+assert.match(await page.locator("#logic-mss-try .mss-try-main").innerText(), /Its way through: Block 1 current, Siding 1 current, Siding 2 current\. It leaves at End C\./);
+await page.click("#logic-mss-try-run");
+await wait(3000);
+await wait(3000);
+assert.deepEqual(await trains(), ["Siding 2 current"], "on the branch to end C");
+await wait(9000);
+assert.deepEqual(await trains(), [], "out by end C");
+// Points 2 thrown: into the stub siding, where it stops at the buffer.
+await live.locator('[data-part="Points 2"] circle').click();
+await wait(1000);
+assert.match(await page.locator("#logic-mss-try .mss-try-main").innerText(), /Its way through: Block 1 current, Siding 1 current, Siding 3 current\. It stops at the buffer stop, where its line stops\./);
+await page.click("#logic-mss-try-run");
+await wait(9000);
+assert.deepEqual(await trains(), ["Siding 3 current"], "standing in the stub siding");
+await shot("9-line-ends-try");
+await page.click('#logic-step-pick');
+await page.click("#logic-mss-start-again");
+await page.click(".mss-confirm button.primary");
+
 // ===== A module described by hand ==========================================
 
 const described = JSON.parse(fs.readFileSync(path.join(configuratorDir, "test/cases/mss/mss-junction-turnout.json"), "utf8")).module.mss;
