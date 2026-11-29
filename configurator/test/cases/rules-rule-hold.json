@@ -1,0 +1,297 @@
+{
+  "name": "a rule's hold, in Auto: a route set is dropped, and set again once the hold lets go",
+  "covers": [
+    "a rule's hold: while it applies its signal shows Stop and its routes are not set; a route already set is dropped, and in Auto set again once the hold lets go, in Manual not"
+  ],
+  "about": "Home is kept at Stop unless Go was pressed in the last 3 seconds, as the track plan writes it: a rule that shows Home's best aspect while Go was pressed, and one that holds Home while it was not (rule 40). The route has no check of its own, so the hold alone keeps it from being set. A train enters Behind at scan 5 and asks; Home is held, so nothing is taken. Go at scan 10: not held, so the route is set and Home clears in that scan. The press holds until scan 39 (rule 38), so at 40 Home is held again: the route is cancelled, Ahead freed at once (no approach locking here), and the request waits again: kept at the cancel, which comes after the triggers are read (step 6.2), so the rule reads idle at 40 and waiting from 41. Go at 50 sets it again; the train enters Ahead at 60 and passes.",
+  "board": {
+    "sensors": [
+      "Behind",
+      "Ahead"
+    ],
+    "masts": {
+      "Home": {
+        "aspects": {
+          "R292": "stop",
+          "R281": "clear"
+        }
+      }
+    },
+    "logic": {
+      "buttons": [
+        {
+          "name": "Go"
+        }
+      ],
+      "resources": [
+        {
+          "name": "Ahead",
+          "blocks": [
+            "Ahead"
+          ],
+          "release": {
+            "while": {
+              "block": "Ahead",
+              "is": "clear"
+            },
+            "for": "1s"
+          }
+        }
+      ],
+      "layers": [
+        {
+          "name": "Home moves",
+          "routes": true,
+          "rules": [
+            {
+              "trigger": {
+                "when": {
+                  "block": "Behind",
+                  "is": "occupied"
+                }
+              },
+              "checks": [],
+              "then": {
+                "mast": "Home",
+                "aspect": "R281",
+                "reserve": "Ahead"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Home rule 1",
+          "rules": [
+            {
+              "trigger": {
+                "while": {
+                  "button": "Go",
+                  "is": "pressed",
+                  "within": "3s"
+                }
+              },
+              "checks": [],
+              "then": {
+                "mast": "Home",
+                "aspect": "R281"
+              }
+            },
+            {
+              "trigger": {
+                "while": {
+                  "not": {
+                    "button": "Go",
+                    "is": "pressed",
+                    "within": "3s"
+                  }
+                }
+              },
+              "checks": [],
+              "then": {
+                "hold": "Home"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "at": 0,
+      "expect": {
+        "events": [
+          {
+            "startup": true
+          }
+        ],
+        "masts": {
+          "Home": "R292"
+        },
+        "resources": {
+          "Ahead": "IDLE"
+        }
+      }
+    },
+    {
+      "at": 5,
+      "do": [
+        {
+          "sensor": "Behind",
+          "is": "occupied"
+        }
+      ],
+      "expect": {
+        "events": [],
+        "writes": [],
+        "masts": {
+          "Home": "R292"
+        },
+        "rules": {
+          "Home moves/1": "waiting"
+        },
+        "resources": {
+          "Ahead": "IDLE"
+        }
+      }
+    },
+    {
+      "at": 10,
+      "do": [
+        {
+          "button": "Go",
+          "is": "pressed"
+        },
+        {
+          "button": "Go",
+          "is": "released"
+        }
+      ],
+      "expect": {
+        "events": [
+          {
+            "grant": "Ahead",
+            "rule": "Home moves/1"
+          }
+        ],
+        "writes": [
+          {
+            "mast": "Home",
+            "aspect": "R281"
+          }
+        ],
+        "masts": {
+          "Home": "R281"
+        },
+        "resources": {
+          "Ahead": "ACTIVE"
+        }
+      }
+    },
+    {
+      "at": 39,
+      "expect": {
+        "events": [],
+        "masts": {
+          "Home": "R281"
+        }
+      }
+    },
+    {
+      "at": 40,
+      "expect": {
+        "events": [
+          {
+            "cancel": "Ahead",
+            "rule": "Home moves/1"
+          },
+          {
+            "release": "Ahead",
+            "by": "cancel"
+          }
+        ],
+        "writes": [
+          {
+            "mast": "Home",
+            "aspect": "R292"
+          }
+        ],
+        "masts": {
+          "Home": "R292"
+        },
+        "rules": {
+          "Home moves/1": "idle"
+        },
+        "resources": {
+          "Ahead": "IDLE"
+        }
+      }
+    },
+    {
+      "at": 41,
+      "expect": {
+        "events": [],
+        "masts": {
+          "Home": "R292"
+        },
+        "rules": {
+          "Home moves/1": "waiting"
+        }
+      }
+    },
+    {
+      "at": 45,
+      "expect": {
+        "events": [],
+        "masts": {
+          "Home": "R292"
+        },
+        "rules": {
+          "Home moves/1": "waiting"
+        }
+      }
+    },
+    {
+      "at": 50,
+      "do": [
+        {
+          "button": "Go",
+          "is": "pressed"
+        },
+        {
+          "button": "Go",
+          "is": "released"
+        }
+      ],
+      "expect": {
+        "events": [
+          {
+            "grant": "Ahead",
+            "rule": "Home moves/1"
+          }
+        ],
+        "writes": [
+          {
+            "mast": "Home",
+            "aspect": "R281"
+          }
+        ],
+        "masts": {
+          "Home": "R281"
+        },
+        "rules": {
+          "Home moves/1": "active"
+        }
+      }
+    },
+    {
+      "at": 60,
+      "do": [
+        {
+          "sensor": "Ahead",
+          "is": "occupied"
+        }
+      ],
+      "expect": {
+        "events": [
+          {
+            "pass": "Ahead",
+            "rule": "Home moves/1"
+          }
+        ],
+        "writes": [
+          {
+            "mast": "Home",
+            "aspect": "R292"
+          }
+        ],
+        "masts": {
+          "Home": "R292"
+        },
+        "resources": {
+          "Ahead": "PASSED"
+        }
+      }
+    }
+  ]
+}

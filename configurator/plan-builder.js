@@ -1054,12 +1054,16 @@
           }
         }
         if (!best) return report("ruleKind", TEXT.ruleKind(n, thing));
-        if (rule.kind === "stopWhile") rules = [plain(not, { mast: thing, aspect: best })];
-        else if (rule.kind === "stopUnless") rules = [plain(when, { mast: thing, aspect: best })];
-        // A rule that keeps a controlled signal at Stop keeps its routes from
-        // being set too: each route checks it, so nothing is taken or locked
-        // for a signal that could not clear. In Auto the request waits for
-        // it; in Manual it is tried once. Approach lets the signal clear.
+        // A rule that keeps a signal at Stop holds it as CATS would (rule 40):
+        // a route set for it is dropped once the rule holds it again (after
+        // its approach locking), and in Auto its request waits to be set
+        // again (decided 2026-11-29, on the bench).
+        if (rule.kind === "stopWhile") rules = [plain(not, { mast: thing, aspect: best }), plain(when, { hold: thing })];
+        else if (rule.kind === "stopUnless") rules = [plain(when, { mast: thing, aspect: best }), plain(not, { hold: thing })];
+        // It keeps its routes from being set too: each route checks it, so
+        // nothing is taken or locked for a signal that could not clear. In
+        // Auto the request waits for it; in Manual it is tried once. Approach
+        // lets the signal clear.
         if (rule.kind === "stopWhile" || rule.kind === "stopUnless") {
           const allows = rule.kind === "stopWhile" ? not : when;
           for (const group of layers.filter((l) => l.routes === true)) {

@@ -1,0 +1,451 @@
+{
+  "name": "the gauntlet with a button: once Go's 30 seconds are up, the route is dropped and the bridge is free",
+  "covers": [
+    "Your own pieces and rules: Hold a signal until a button is pressed"
+  ],
+  "about": "The gauntlet-button board, in Auto. A train arrives at Left and asks; Go is pressed at scan 20, so the route over the bridge is set and Left Bridge clears. The train does not go. Go's 30 seconds run to scan 319, so at 320 the rule holds Left Bridge again (rule 40): the route is cancelled and the bridge freed at once (no hold after cancelling on Left), and Left Bridge goes back to Stop. Its request waits again, for the next press of Go (decided 2026-11-29, on the bench). A train arriving at Right at 330 can now have the bridge.",
+  "module": {
+    "sensors": [
+      "Left current",
+      "Bridge current",
+      "Right current"
+    ],
+    "masts": [
+      "Left Bridge",
+      "Right Bridge"
+    ],
+    "plan": {
+      "track": [
+        [
+          [
+            0,
+            0
+          ],
+          [
+            3,
+            0
+          ]
+        ],
+        [
+          [
+            3,
+            0
+          ],
+          [
+            4,
+            1
+          ]
+        ],
+        [
+          [
+            4,
+            1
+          ],
+          [
+            8,
+            1
+          ]
+        ],
+        [
+          [
+            8,
+            1
+          ],
+          [
+            9,
+            0
+          ]
+        ],
+        [
+          [
+            9,
+            0
+          ],
+          [
+            12,
+            0
+          ]
+        ],
+        [
+          [
+            0,
+            2
+          ],
+          [
+            3,
+            2
+          ]
+        ],
+        [
+          [
+            3,
+            2
+          ],
+          [
+            4,
+            1
+          ]
+        ],
+        [
+          [
+            8,
+            1
+          ],
+          [
+            9,
+            2
+          ]
+        ],
+        [
+          [
+            9,
+            2
+          ],
+          [
+            12,
+            2
+          ]
+        ]
+      ],
+      "points": [
+        {
+          "at": [
+            4,
+            1
+          ],
+          "turnout": null
+        },
+        {
+          "at": [
+            8,
+            1
+          ],
+          "turnout": null
+        }
+      ],
+      "arrows": [
+        {
+          "from": [
+            0,
+            0
+          ],
+          "to": [
+            2,
+            0
+          ]
+        },
+        {
+          "from": [
+            2,
+            2
+          ],
+          "to": [
+            0,
+            2
+          ]
+        },
+        {
+          "from": [
+            10,
+            0
+          ],
+          "to": [
+            12,
+            0
+          ]
+        },
+        {
+          "from": [
+            12,
+            2
+          ],
+          "to": [
+            10,
+            2
+          ]
+        }
+      ],
+      "breaks": [
+        {
+          "at": [
+            2,
+            0
+          ],
+          "sensors": [],
+          "signals": [
+            {
+              "mast": "Left Bridge",
+              "facing": [
+                3,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "at": [
+            2,
+            2
+          ],
+          "sensors": [],
+          "signals": []
+        },
+        {
+          "at": [
+            10,
+            0
+          ],
+          "sensors": [],
+          "signals": []
+        },
+        {
+          "at": [
+            10,
+            2
+          ],
+          "sensors": [],
+          "signals": [
+            {
+              "mast": "Right Bridge",
+              "facing": [
+                9,
+                2
+              ]
+            }
+          ]
+        }
+      ],
+      "blocks": [
+        {
+          "name": "Left",
+          "at": [
+            [
+              0,
+              0
+            ],
+            [
+              2,
+              0
+            ]
+          ],
+          "sensors": [
+            "Left current"
+          ]
+        },
+        {
+          "name": "Bridge",
+          "at": [
+            [
+              4,
+              1
+            ],
+            [
+              8,
+              1
+            ]
+          ],
+          "sensors": [
+            "Bridge current"
+          ]
+        },
+        {
+          "name": "Right",
+          "at": [
+            [
+              10,
+              2
+            ],
+            [
+              12,
+              2
+            ]
+          ],
+          "sensors": [
+            "Right current"
+          ]
+        }
+      ],
+      "ends": [
+        {
+          "at": [
+            12,
+            0
+          ],
+          "beyond": "plain"
+        },
+        {
+          "at": [
+            0,
+            2
+          ],
+          "beyond": "plain"
+        }
+      ],
+      "pieces": [
+        {
+          "kind": "button",
+          "name": "Go",
+          "at": [
+            1,
+            1
+          ],
+          "pin": "GPIO4"
+        }
+      ],
+      "rules": [
+        {
+          "on": {
+            "mast": "Left Bridge"
+          },
+          "kind": "stopUnless",
+          "when": {
+            "button": "Go",
+            "is": "pressed",
+            "within": "30s"
+          }
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "at": 0,
+      "expect": {
+        "events": [
+          {
+            "startup": true
+          }
+        ],
+        "masts": {
+          "Left Bridge": "R292",
+          "Right Bridge": "R292"
+        }
+      }
+    },
+    {
+      "at": 10,
+      "do": [
+        {
+          "sensor": "Left current",
+          "is": "occupied"
+        }
+      ],
+      "expect": {
+        "events": [],
+        "writes": [],
+        "masts": {
+          "Left Bridge": "R292"
+        },
+        "holders": {
+          "Bridge": null
+        }
+      }
+    },
+    {
+      "at": 20,
+      "do": [
+        {
+          "button": "Go",
+          "is": "pressed"
+        },
+        {
+          "button": "Go",
+          "is": "released"
+        }
+      ],
+      "expect": {
+        "events": [
+          {
+            "grant": "Bridge",
+            "rule": "Left Bridge moves/1"
+          }
+        ],
+        "writes": [
+          {
+            "mast": "Left Bridge",
+            "aspect": "R281"
+          }
+        ],
+        "masts": {
+          "Left Bridge": "R281"
+        },
+        "holders": {
+          "Bridge": "Left Bridge moves/1"
+        }
+      }
+    },
+    {
+      "at": 319,
+      "expect": {
+        "events": [],
+        "masts": {
+          "Left Bridge": "R281"
+        },
+        "holders": {
+          "Bridge": "Left Bridge moves/1"
+        }
+      }
+    },
+    {
+      "at": 320,
+      "expect": {
+        "events": [
+          {
+            "cancel": "Bridge",
+            "rule": "Left Bridge moves/1"
+          },
+          {
+            "release": "Bridge",
+            "by": "cancel"
+          }
+        ],
+        "writes": [
+          {
+            "mast": "Left Bridge",
+            "aspect": "R292"
+          }
+        ],
+        "masts": {
+          "Left Bridge": "R292",
+          "Right Bridge": "R292"
+        },
+        "resources": {
+          "Bridge": "IDLE"
+        },
+        "holders": {
+          "Bridge": null
+        }
+      }
+    },
+    {
+      "at": 330,
+      "do": [
+        {
+          "sensor": "Right current",
+          "is": "occupied"
+        }
+      ],
+      "expect": {
+        "events": [
+          {
+            "grant": "Bridge",
+            "rule": "Right Bridge moves/1"
+          }
+        ],
+        "writes": [
+          {
+            "mast": "Right Bridge",
+            "aspect": "R281"
+          }
+        ],
+        "masts": {
+          "Left Bridge": "R292",
+          "Right Bridge": "R281"
+        },
+        "holders": {
+          "Bridge": "Right Bridge moves/1"
+        }
+      }
+    }
+  ]
+}

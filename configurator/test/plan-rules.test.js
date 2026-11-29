@@ -25,8 +25,13 @@ test("each rule is a group of its own, after the drawing's, that can only hold i
   const names = built.layers.map((l) => l.name);
   assert.deepEqual(names.slice(-2), ["Left Bridge rule 1", "Left Bridge rule 2"]);
   assert.ok(names.indexOf("Left Bridge moves") < names.indexOf("Left Bridge rule 1"));
-  // Unless: the best aspect while it holds, so the drawing decides; Stop otherwise.
-  assert.deepEqual(built.layers.at(-2).rules, [{ trigger: { while: { button: "Go", is: "pressed", within: "30s" } }, checks: [], then: { mast: "Left Bridge", aspect: "R281" } }]);
+  // Unless: the best aspect while it holds, so the drawing decides; Stop
+  // otherwise, and held (rule 40) while it does not, so a route set is dropped.
+  const go = { button: "Go", is: "pressed", within: "30s" };
+  assert.deepEqual(built.layers.at(-2).rules, [
+    { trigger: { while: go }, checks: [], then: { mast: "Left Bridge", aspect: "R281" } },
+    { trigger: { while: { not: go } }, checks: [], then: { hold: "Left Bridge" } },
+  ]);
   // No better than Approach: the best aspect while it does not hold, Approach while it does.
   assert.deepEqual(built.layers.at(-1).rules.map((r) => r.then.aspect), ["R281", "R285"]);
   assert.deepEqual(built.buttons.map((b) => b.name).at(-1), "Go");
@@ -148,13 +153,13 @@ test("a rule says what it means in plain words: who does what, when, and for a s
   const c = { turnout: "Turnout 2", is: "thrown" };
   // The rule that confused: all three at once, so it never holds while a route could be set.
   assert.equal(O.meaning({ on, kind: "stopWhile", when: { all: [a, b, c] } }),
-    "Signal 1 is held at Stop only while all three are true at once. While it is held, the board doesn't set or lock a route for it.");
+    "Signal 1 is held at Stop only while all three are true at once. While it is held, the board doesn't set or lock a route for it, and drops one already set.");
   assert.equal(O.meaning({ on, kind: "stopWhile", when: { any: [a, b] } }),
-    "Signal 1 is held at Stop while any one of them is true. While it is held, the board doesn't set or lock a route for it.");
+    "Signal 1 is held at Stop while any one of them is true. While it is held, the board doesn't set or lock a route for it, and drops one already set.");
   assert.equal(O.meaning({ on, kind: "stopUnless", when: a }),
-    "Signal 1 can clear only while that is true. Until then, the board doesn't set or lock a route for it.");
+    "Signal 1 can clear only while that is true. Until then, the board doesn't set or lock a route for it, and drops one already set.");
   assert.equal(O.meaning({ on, kind: "stopUnless", when: { all: [a, c] } }),
-    "Signal 1 can clear only while both are true at once. Until then, the board doesn't set or lock a route for it.");
+    "Signal 1 can clear only while both are true at once. Until then, the board doesn't set or lock a route for it, and drops one already set.");
   assert.equal(O.meaning({ on, kind: "approachWhile", when: b }),
     "Signal 1 shows no better than Approach while that is true. Its route is still set, since it can still clear to Approach.");
   // Turnouts and lamps: no word about routes.
