@@ -39,9 +39,31 @@ async function drag(p, source, target) {
 // Nothing focused, so no focus ring or selected text in a picture.
 const blur = (p) => p.evaluate(() => document.activeElement?.blur());
 
+// The board name's six-character suffix is random. Pin each board to the one
+// its pictures and the guide show, so a run with no page change leaves every
+// picture the same. Only the browser's random numbers are fixed.
+async function fixSuffix(context, suffix) {
+  await context.addInitScript((wanted) => {
+    const alphabet = "abcdefghijkmnpqrstuvwxyz23456789";
+    let seed = 7;
+    crypto.getRandomValues = (bytes) => {
+      if (bytes.length === wanted.length) {
+        [...wanted].forEach((ch, i) => { bytes[i] = alphabet.indexOf(ch); });
+        return bytes;
+      }
+      for (let i = 0; i < bytes.length; i += 1) {
+        seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+        bytes[i] = (seed >> 16) & 255;
+      }
+      return bytes;
+    };
+  }, suffix);
+}
+
 // A second board: a new browser window with nothing saved, and its own clock.
 async function freshPage() {
   const context = await browser.newContext({ viewport: { width: 1100, height: 900 }, deviceScaleFactor: 2, acceptDownloads: true });
+  await fixSuffix(context, "auqsak");
   const p = await context.newPage();
   p.on("pageerror", (error) => errors.push(error.message));
   p.on("console", (message) => { if (message.type() === "error") errors.push(message.text()); });
@@ -91,6 +113,10 @@ async function shotFromSteps(p, last, name) {
 
 // ===== West: one Cascade ====================================================
 
+await fixSuffix(page.context(), "k7m4x2");
+await page.evaluate(() => localStorage.clear());
+await page.reload();
+await page.clock.install();
 await unstickTopBar(page);
 await startBoard(page, "kiama-west");
 await chooseMss(page);

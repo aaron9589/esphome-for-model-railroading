@@ -207,7 +207,7 @@ Click **Download module card**, then open the file it saves (`<board>-module-car
 
 Download the YAML for each board as in the first board guide. **Download JMRI XML** gives JMRI the board's sensors, turnouts and signal masts.
 
-**Names at a meet.** Every module made from the same MSS boards has the same part names (**Block 1 current**, **Signal 1 to B** and so on). So that two modules never share an MQTT topic, an MSS Logic board puts its own name in each part's topic, after the type: `trains/track/sensor/kiama-east-xnjwjs/Block 1 current`, `trains/track/turnout/kiama-east-xnjwjs/Points 1`, `trains/track/signalmast/kiama-east-xnjwjs/Signal 1 to B`. In JMRI the sensor is `MSkiama-east-xnjwjs/Block 1 current`, and the JMRI file has them all. Rename the board and the topics follow it; a topic you type on a part's page stays as you typed it.
+**Names at a meet.** Every module made from the same MSS boards has the same part names (**Block 1 current**, **Signal 1 to B** and so on). So that two modules never share an MQTT topic, an MSS Logic board puts its own name in each part's topic, after the type: `trains/track/sensor/kiama-east-auqsak/Block 1 current`, `trains/track/turnout/kiama-east-auqsak/Points 1`, `trains/track/signalmast/kiama-east-auqsak/Signal 1 to B`. In JMRI the sensor is `MSkiama-east-auqsak/Block 1 current`, and the JMRI file has them all. Rename the board and the topics follow it; a topic you type on a part's page stays as you typed it.
 
 ---
 
