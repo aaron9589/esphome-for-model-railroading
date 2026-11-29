@@ -191,7 +191,7 @@ th, td { text-align: left; padding: 1mm 4mm 1mm 0; border-bottom: 1px solid #bbb
     else {
       body.push(table(["Signal", "Pin", "Where it sits"], masts.map((mast) => {
         const pins = mast.mode === "gpio"
-          ? list(mast.lamps).filter(isObject).map((lamp) => `${lamp.name}: ${String(lamp.pin ?? "").toUpperCase()}`).join(", ")
+          ? list(mast.lamps).filter(isObject).map((lamp) => `${lamp.name}: ${global.EsphomeMr?.lampPlace ? global.EsphomeMr.lampPlace(lamp) : String(lamp.pin ?? "").toUpperCase()}`).join(", ")
           : `data ${String(mast.pin ?? "").toUpperCase()}`;
         return row([mast.name, pins, (where.signals.get(mast.name) || ["not used by the module"]).join("; ")]);
       })));

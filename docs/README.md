@@ -76,7 +76,7 @@ In the [configurator](https://aaron9589.github.io/esphome-for-model-railroading/
 
 Addressable LEDs are one WS2812B strip per mast. The strip is wired from the base, so LED 0 is the lowest lamp. A lamp can be several LEDs that always light together, such as a route indicator of three. Paint each lamp with the layout colours. The strip wants 5 V and a common ground with the ESP. A level shifter is the reliable fix for the 3.3 V data pin.
 
-Individual LEDs use one GPIO per lamp. The lamp is on or off, and blink and pulse still work. The colour is whatever LED you wired.
+Individual LEDs use one GPIO per lamp, or one channel on an LED board (a PCA9685 that lights up to 16 lamps, added under the masts on the Signal Masts page). The lamp is on or off, and blink and pulse still work. The colour is whatever LED you wired. Tick **Common anode** on a mast whose LEDs share their + wire.
 
 Tick **Show at startup** on the aspect that should appear before JMRI sends one. One aspect per mast.
 
