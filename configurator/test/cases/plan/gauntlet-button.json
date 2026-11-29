@@ -3,7 +3,7 @@
  "covers": [
   "Your own pieces and rules: Hold a signal until a button is pressed"
  ],
- "about": "The gauntlet, in Auto, with a button Go on the fascia and one rule on Left Bridge: Keep at Stop unless Go was pressed in the last 30 seconds. A train arrives at Left and its route over the bridge is set, but Left Bridge stays at Stop until Go is pressed. Once the train is on the bridge, the route is passed and the signal goes back to Stop as usual.",
+ "about": "The gauntlet, in Auto, with a button Go on the fascia and one rule on Left Bridge: Keep at Stop unless Go was pressed in the last 30 seconds. The rule keeps the route from being set too (decided 2026-11-29): a train arrives at Left and asks, but nothing is taken until Go is pressed, so the request waits. Go is pressed: the route over the bridge is set and Left Bridge clears in that scan. Once the train is on the bridge, the route is passed and the signal goes back to Stop as usual.",
  "module": {
   "sensors": [
    "Left current",
@@ -331,18 +331,13 @@
     }
    ],
    "expect": {
-    "events": [
-     {
-      "grant": "Bridge",
-      "rule": "Left Bridge moves/1"
-     }
-    ],
+    "events": [],
     "writes": [],
     "masts": {
      "Left Bridge": "R292"
     },
     "holders": {
-     "Bridge": "Left Bridge moves/1"
+     "Bridge": null
     }
    }
   },
@@ -359,7 +354,12 @@
     }
    ],
    "expect": {
-    "events": [],
+    "events": [
+     {
+      "grant": "Bridge",
+      "rule": "Left Bridge moves/1"
+     }
+    ],
     "writes": [
      {
       "mast": "Left Bridge",
@@ -368,6 +368,9 @@
     ],
     "masts": {
      "Left Bridge": "R281"
+    },
+    "holders": {
+     "Bridge": "Left Bridge moves/1"
     }
    }
   },

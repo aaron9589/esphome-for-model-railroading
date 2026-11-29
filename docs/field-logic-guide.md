@@ -227,6 +227,8 @@ A dotted line on the drawing joins the signal to what its rule reads.
 
 A rule can only hold a signal back. With this one, Left Bridge still needs its route set over the bridge, **and** the button pressed in the last 30 seconds.
 
+A rule that keeps a signal at Stop also keeps its route from being set, so nothing is taken or locked for a signal that could not clear. A train arriving at Left in Auto asks for the route, and the board waits: the bridge stays free and the turnouts stay unlocked until **Left Bridge go** is pressed. Then the route is set and the signal clears together. In Manual, asking while the rule holds the signal does nothing; ask again once it allows it. *No better than Approach while* does not stop the route, since the signal can still clear to Approach.
+
 **Your own rules.** Use **Add a rule** under any signal, turnout or lamp:
 
 1. Pick the **Rule**: for a signal, *Keep at Stop while*, *Keep at Stop unless* or *No better than Approach while*; for a turnout, *Lock it while* or *Only its own buttons move it while*; for a lamp, *Light while* or *Flash while*.
@@ -256,11 +258,11 @@ Train in red, a route set and waiting for its train in green, track taken by a r
 
 1. **Put a train in Left.** Click the Left block.
 
-Within a moment the board has asked for Left Bridge's route and set it: the whole route over the bridge is green. But Left Bridge still shows **Stop**, because nobody has pressed the go button.
+Within a moment the board has asked for Left Bridge's route, but the route waits: nothing is green, and Left Bridge shows **Stop**, because nobody has pressed the go button. The rule holds the signal, so the board takes nothing and locks nothing for it yet.
 
-![Try it with a train in Left: the route from Left over the bridge and out at the top right drawn in green, Left Bridge red, and the panel for Signal Left Bridge saying Shows Stop, with its Why sentences and What happened](img/field-logic/11-try-route.png)
+![Try it with a train in Left: nothing drawn in green yet, Left Bridge red, and the panel for Signal Left Bridge saying Shows Stop, with its Why sentences and What happened](img/field-logic/11-try-route.png)
 
-2. **Press the button.** Click the **B**. Left Bridge shows **Clear**.
+2. **Press the button.** Click the **B**. The route is set, the whole route over the bridge goes green, and Left Bridge shows **Clear**.
 3. **Put a train in Right**. Click Right Bridge: it shows **Stop**. The bridge is Left Bridge's, so this train waits.
 
 ![Left Bridge green after the button was pressed, and a second train waiting in Right with Right Bridge at Stop; the panel for Right Bridge says Shows Stop](img/field-logic/12-try-clear.png)
