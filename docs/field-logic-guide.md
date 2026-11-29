@@ -200,7 +200,7 @@ A signal whose routes can never clash with another's is a **block signal**. It d
 The board has an **Auto** switch (on its web page, and as a light in JMRI). It decides who asks for a controlled signal's route:
 
 - **Auto** (the usual): the board asks, when a train arrives at the signal. If the route can't be set yet (another train has the track), the request waits, and the route is set as soon as the track is free. If the train never comes, the request is dropped once the block behind has been clear for its time.
-- **Manual**: a person asks. CATS or JMRI asks by clearing (unholding) the signal, or someone presses the signal's **Button**. The board tries the route once, there and then. If it can't be set (the track is taken or occupied, or the turnouts are set for no route), nothing happens: ask again when the way is clear. The one exception is a turnout on the way that is still moving: the request waits for it to stop, then is tried once more. Holding the signal again, or pressing its button again, cancels a route that is set.
+- **Manual**: a person asks. CATS or JMRI asks by clearing the signal (taking off its *hold*: the Held tick on a JMRI signal mast), or someone presses the signal's **Button**. The board tries the route once, there and then. If it can't be set (the track is taken or occupied, or the turnouts are set for no route), nothing happens: ask again when the way is clear. The one exception is a turnout on the way that is still moving: the request waits for it to stop, then is tried once more. Holding the signal again, or pressing its button again, cancels a route that is set.
 
 ---
 
@@ -310,7 +310,7 @@ Some you may meet:
 | *Some track past signal "…" has no sensor of its own* | A train standing on that track may not be seen. Put that track in a block with a sensor. |
 | *Button "…" is on GPIO…, which "…" already uses* | A pin can do one job. Pick another pin. |
 
-Once nothing else is wrong, the page also runs a **checker**. It tries the drawing and your rules against every mix of trains it can, and warns if a train could wait for ever, or a rule can never apply. A big station is checked from its routes instead. A head-on meeting with a train that came in from beyond an end of the drawing is not counted: the layout beyond holds that train, or you release the route by hand.
+Once nothing else is wrong, the page also runs a **checker**. It tries the drawing and your rules against every mix of trains it can, and warns if a train could wait for ever, or a rule can never apply. If it could not try every mix, the Download page offers **Check every combination**, which tries them all and can take a few seconds. A big station is checked from its routes instead. A head-on meeting with a train that came in from beyond an end of the drawing is not counted: the layout beyond holds that train, or you release the route by hand.
 
 ---
 
@@ -353,8 +353,8 @@ Open MQTTX, connect to `127.0.0.1:1883` with no username, and subscribe to `trai
 
 Try it for real:
 
-1. Run a train into Left (or cover the Left current detector). `Bridge/Held` goes `ACTIVE`, and `Bridge/State` goes `ACTIVE`. Left Bridge stays at Stop.
-2. Press the go button. Left Bridge goes Clear.
+1. Run a train into Left (or cover the Left current detector). Nothing changes yet: `Bridge/Held` stays `INACTIVE` and Left Bridge stays at Stop, because the board is waiting for the go button (step 7 of this guide) before it takes the bridge.
+2. Press the go button. `Bridge/Held` goes `ACTIVE`, `Bridge/State` goes `ACTIVE`, and Left Bridge goes Clear.
 3. Let the train onto the bridge. `Bridge/State` goes `PASSED`, and Left Bridge goes back to Stop.
 4. Once the train has left the Bridge block, and 3 seconds later, `Bridge/State` goes `IDLE` and `Held` goes `INACTIVE`.
 
@@ -495,7 +495,7 @@ Check one thing at a time, in this order.
 3. For a sensor on an expander, look in the board's Logs for an I2C or MCP23017 warning. Check the expander's power, SDA, SCL and address links.
 
 **A signal will not clear.**
-1. In Try it, put a train in the block behind it and skip ahead. Click the signal and read **Why**. If it clears there, the drawing is fine and the fault is in the wiring or the board.
+1. In Try it, put a train in the block behind it and wait a few seconds. Click the signal and read **Why**. If it clears there, the drawing is fine and the fault is in the wiring or the board.
 2. Is its route set? In Try it, set track is green. If not, another route holds some of its track: **What happened** says which.
 3. Is one of your rules holding it? **Why** lists each rule that sets it.
 4. On the board: check the **Auto** switch. In Manual, nothing asks for the route until CATS, JMRI or its button does, and a request that can't be set at that moment is dropped: ask again once the way is clear. **What happened** in Try it, and the board's log, say when a request was dropped.
